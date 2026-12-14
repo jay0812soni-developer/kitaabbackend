@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kitaab Backend &amp; Health Portal</title>
+  <link rel="stylesheet" href="/admin/admin.css" />
+</head>
+<body>
+  <header class="top">
+    <div>
+      <p class="brand">KITAAB BACKEND PORTAL</p>
+      <h1>API &amp; Health Status</h1>
+      <p class="muted" style="margin:0">Live service health and operator access</p>
+    </div>
+    <div class="actions">
+      <button type="button" class="ghost" id="refreshBtn">Refresh Health</button>
+      <a class="btn-primary" href="/admin/">Admin Panel</a>
+    </div>
+  </header>
+
+  <section class="stats" id="healthStats">
+    <div class="stat">
+      <span>Service Status</span>
+      <strong id="h-status">Checking…</strong>
+    </div>
+    <div class="stat">
+      <span>Database</span>
+      <strong id="h-db">—</strong>
+    </div>
+    <div class="stat">
+      <span>DB Latency</span>
+      <strong id="h-latency">—</strong>
+    </div>
+    <div class="stat">
+      <span>Uptime</span>
+      <strong id="h-uptime">—</strong>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="row">
+      <h2>Public Endpoint Checks</h2>
+      <span class="muted" id="checkedAt" style="margin:0;font-size:0.85rem"></span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Endpoint</th>
+            <th>Expected</th>
+            <th>Actual</th>
+            <th>Latency</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="probeRows">
+          <tr><td colspan="5">Running checks…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Admin &amp; Database Console</h2>
+    <p class="muted">Inspect all database tables, run authenticated API diagnostics, and manage jewellers in the protected Admin Panel.</p>
+    <div class="actions">
+      <a class="btn-primary" href="/admin/">Open Admin Panel</a>
+      <a class="link" href="/health" target="_blank" rel="noopener">Raw /health JSON</a>
+      <a class="link" href="/privacy.html">Privacy Policy</a>
+    </div>
+  </section>
+
+  <script>
+    function fmtUptime(sec) {
+      if (sec == null) return '—';
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      return [d ? d + 'd' : '', h ? h + 'h' : '', m ? m + 'm' : '', s + 's'].filter(Boolean).join(' ');
+    }
+
+    async function probe(url, expectedStatuses, options = {}) {
+      const t0 = performance.now();
+      try {
+        const res = await fetch(url, { cache: 'no-store', ...options });
+        const ms = Math.round(performance.now() - t0);
+        const ok = expectedStatuses.includes(res.status);
+        return { url, expected: expectedStatuses.join(' / '), actual: res.status, ms, ok };
+      } catch (e) {
+        return { url, expected: expectedStatuses.join(' / '), actual: 'ERR', ms: Math.round(performance.now() - t0), ok: false };
+      }
+    }
+
+    async function refresh() {
+      const statusEl = document.getElementById('h-status');
+      const dbEl = document.getElementById('h-db');
+      const latEl = document.getElementById('h-latency');
+      const upEl = document.getElementById('h-uptime');
+      statusEl.textContent = 'Checking…';
+
+      try {
+        const res = await fetch('/health', { cache: 'no-store' });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          statusEl.innerHTML = '<span class="badge ok">ONLINE v' + (data.version || '1.0.1') + '</span>';
+          dbEl.innerHTML = '<span class="badge ok">' + (data.db || 'connected') + '</span>';
+          latEl.textContent = (data.db_latency_ms ?? '—') + ' ms';
+          upEl.textContent = fmtUptime(data.uptime_sec);
+        } else {
+          statusEl.innerHTML = '<span class="badge fail">DEGRADED</span>';
+          dbEl.innerHTML = '<span class="badge fail">' + (data.db || 'disconnected') + '</span>';
+          latEl.textContent = '—';
+          upEl.textContent = '—';
+        }
+      } catch {
+        statusEl.innerHTML = '<span class="badge fail">UNREACHABLE</span>';
+        dbEl.innerHTML = '<span class="badge fail">unknown</span>';
+        latEl.textContent = '—';
+        upEl.textContent = '—';
+      }
+
+      const probes = await Promise.all([
+        probe('/health', [200]),
+        probe('/api/customers', [401]),
+        probe('/api/admin/overview', [401]),
+        probe('/admin/', [200]),
+      ]);
+      const tbody = document.getElementById('probeRows');
+      tbody.innerHTML = probes.map((p) => `
+        <tr>
+          <td><code>${p.url}</code></td>
+          <td>HTTP ${p.expected}</td>
+          <td>HTTP ${p.actual}</td>
+          <td>${p.ms} ms</td>
+          <td><span class="badge ${p.ok ? 'ok' : 'fail'}">${p.ok ? 'PASS' : 'FAIL'}</span></td>
+        </tr>
+      `).join('');
+      document.getElementById('checkedAt').textContent = 'Checked ' + new Date().toLocaleTimeString();
+    }
+
+    document.getElementById('refreshBtn').onclick = refresh;
+    refresh();
+  </script>
+</body>
+</html>

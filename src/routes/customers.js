@@ -35,6 +35,29 @@ customersRouter.post('/', async (req, res) => {
   }
 });
 
+customersRouter.put('/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const name = String(req.body.name || '').trim();
+    if (!Number.isInteger(id) || id < 1 || !name) {
+      return res.status(400).json({ status: 'error', message: 'Valid id and name required' });
+    }
+    const rows = await query(
+      `UPDATE kitaab.customers SET name = ?
+       WHERE id = ? AND jeweller_id = ?
+       RETURNING id, name, created_at`,
+      [name, id, req.jeweller.sub]
+    );
+    if (!rows.length) {
+      return res.status(404).json({ status: 'error', message: 'Customer not found' });
+    }
+    return res.json({ status: 'success', customer: rows[0] });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to update customer' });
+  }
+});
+
 customersRouter.delete('/:id', async (req, res) => {
   const client = await pool.connect();
   try {

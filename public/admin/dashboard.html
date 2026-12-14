@@ -14,9 +14,19 @@
       <p class="brand">KITAAB Admin</p>
       <h1>Dashboard</h1>
     </div>
-    <button type="button" class="ghost" id="logout">Logout</button>
+    <div class="actions">
+      <a class="link" href="/">Health Portal</a>
+      <button type="button" class="ghost" id="logout">Logout</button>
+    </div>
   </header>
 
+  <nav class="tabs" aria-label="Admin sections">
+    <button type="button" class="tab active" data-tab="overview">Overview &amp; Jewellers</button>
+    <button type="button" class="tab" data-tab="health">API &amp; System Health</button>
+    <button type="button" class="tab" data-tab="database">Database Explorer</button>
+  </nav>
+
+  <div id="tab-overview">
   <section class="stats" id="stats">
     <div class="stat"><span>Jewellers</span><strong id="s-jewellers">—</strong></div>
     <div class="stat"><span>Customers</span><strong id="s-customers">—</strong></div>
@@ -63,6 +73,88 @@
       </table>
     </div>
   </section>
+  </div>
+
+  <div id="tab-health" hidden>
+    <section class="stats">
+      <div class="stat"><span>API Version</span><strong id="sys-ver">—</strong></div>
+      <div class="stat"><span>DB Status</span><strong id="sys-db">—</strong></div>
+      <div class="stat"><span>DB Latency</span><strong id="sys-lat">—</strong></div>
+      <div class="stat"><span>Memory (RSS)</span><strong id="sys-mem">—</strong></div>
+    </section>
+
+    <section class="panel">
+      <div class="row">
+        <h2>Live API &amp; Database Diagnostics</h2>
+        <button type="button" class="ghost" id="btnRunCheck">Run API &amp; DB Check</button>
+      </div>
+      <p class="muted" id="sysMeta">Click "Run API &amp; DB Check" to probe PostgreSQL, tables, and config.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Check</th>
+              <th>Status</th>
+              <th>Latency</th>
+              <th>Detail</th>
+            </tr>
+          </thead>
+          <tbody id="checkRows">
+            <tr><td colspan="4">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>PostgreSQL Tables Overview</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Table</th>
+              <th>Rows</th>
+              <th>Columns</th>
+              <th>Total Size</th>
+            </tr>
+          </thead>
+          <tbody id="sysTableRows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div id="tab-database" hidden>
+    <section class="panel">
+      <div class="row">
+        <h2>Database Explorer (<code>kitaab</code> schema)</h2>
+        <button type="button" class="ghost" id="btnDbRefresh">Refresh</button>
+      </div>
+      <div class="pill-row" id="dbTablePills"></div>
+      <form id="dbSearchForm" class="search">
+        <input id="dbQ" placeholder="Search current table…" />
+        <select id="dbLimit" style="border:1px solid var(--line);border-radius:10px;padding:12px 14px;font:inherit;background:#fff">
+          <option value="25">25 rows</option>
+          <option value="50">50 rows</option>
+          <option value="100">100 rows</option>
+        </select>
+        <button type="submit">Search</button>
+      </form>
+      <p id="dbMeta" class="muted" style="margin-bottom:12px"></p>
+      <p id="dbError" class="error" hidden></p>
+      <div class="table-wrap">
+        <table>
+          <thead id="dbHead"></thead>
+          <tbody id="dbRows"></tbody>
+        </table>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button type="button" class="ghost" id="dbPrev">Previous</button>
+        <span class="muted" id="dbPageInfo" style="margin:0"></span>
+        <button type="button" class="ghost" id="dbNext">Next</button>
+      </div>
+    </section>
+  </div>
 
   <dialog id="dlg">
     <form method="dialog" id="jewellerForm" class="dlg-form">
@@ -260,6 +352,166 @@
       document.getElementById('error').hidden = false;
     });
     loadJewellers();
+
+    // --- Tabs ---
+    let activeTab = 'overview';
+    document.querySelectorAll('.tab[data-tab]').forEach((btn) => {
+      btn.onclick = () => {
+        activeTab = btn.getAttribute('data-tab');
+        document.querySelectorAll('.tab[data-tab]').forEach((b) =>
+          b.classList.toggle('active', b === btn)
+        );
+        document.getElementById('tab-overview').hidden = activeTab !== 'overview';
+        document.getElementById('tab-health').hidden = activeTab !== 'health';
+        document.getElementById('tab-database').hidden = activeTab !== 'database';
+        if (activeTab === 'health') loadSystem();
+        if (activeTab === 'database') initDbExplorer();
+      };
+    });
+
+    // --- API & System Health ---
+    async function loadSystem() {
+      try {
+        const s = await Admin.api('GET', '/api/admin/system');
+        document.getElementById('sys-ver').textContent = `${s.api.version} (${s.api.node_version})`;
+        document.getElementById('sys-db').innerHTML = s.database.connected
+          ? `<span class="badge ok">${Admin.escape(s.database.pg_version || 'Connected')}</span>`
+          : '<span class="badge fail">Disconnected</span>';
+        document.getElementById('sys-lat').textContent = `${s.database.latency_ms} ms`;
+        document.getElementById('sys-mem').textContent = `${s.api.memory_rss_mb} MB`;
+        document.getElementById('sysMeta').textContent =
+          `Env: ${s.api.env} | Uptime: ${s.api.uptime_sec}s | JWT: ${s.integrations.jwt_configured ? 'OK' : 'Missing'} | Cloudinary: ${s.integrations.cloudinary_configured ? 'Configured' : 'Off'}`;
+        document.getElementById('sysTableRows').innerHTML = s.database.tables.map((t) => `
+          <tr>
+            <td><code>kitaab.${Admin.escape(t.name)}</code></td>
+            <td>${t.rows}</td>
+            <td>${t.columns}</td>
+            <td>${Admin.escape(t.size)}</td>
+          </tr>
+        `).join('');
+        await runApiCheck();
+      } catch (ex) {
+        document.getElementById('sysMeta').textContent = ex.message;
+      }
+    }
+
+    async function runApiCheck() {
+      const tbody = document.getElementById('checkRows');
+      tbody.innerHTML = '<tr><td colspan="4">Running checks…</td></tr>';
+      try {
+        const res = await Admin.api('POST', '/api/admin/api-check');
+        tbody.innerHTML = res.checks.map((c) => `
+          <tr>
+            <td>${Admin.escape(c.name)}</td>
+            <td><span class="badge ${c.ok ? 'ok' : 'fail'}">${c.ok ? 'PASS' : 'FAIL'}</span></td>
+            <td>${c.latency_ms} ms</td>
+            <td>${Admin.escape(c.detail)}</td>
+          </tr>
+        `).join('');
+      } catch (ex) {
+        tbody.innerHTML = `<tr><td colspan="4" class="error">${Admin.escape(ex.message)}</td></tr>`;
+      }
+    }
+    document.getElementById('btnRunCheck').onclick = runApiCheck;
+
+    // --- Database Explorer ---
+    let dbState = { tables: [], current: 'jewellers', offset: 0, limit: 25, total: 0 };
+    let dbInitialized = false;
+
+    async function initDbExplorer() {
+      if (!dbInitialized) {
+        dbInitialized = true;
+        try {
+          const data = await Admin.api('GET', '/api/admin/db/tables');
+          dbState.tables = data.tables || [];
+          renderDbPills();
+        } catch (ex) {
+          document.getElementById('dbError').textContent = ex.message;
+          document.getElementById('dbError').hidden = false;
+          return;
+        }
+      }
+      await loadDbTable();
+    }
+
+    function renderDbPills() {
+      const box = document.getElementById('dbTablePills');
+      box.innerHTML = '';
+      for (const t of dbState.tables) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'pill' + (t.name === dbState.current ? ' active' : '');
+        b.textContent = `${t.name} (${t.rows})`;
+        b.onclick = () => {
+          dbState.current = t.name;
+          dbState.offset = 0;
+          document.getElementById('dbQ').value = '';
+          renderDbPills();
+          loadDbTable();
+        };
+        box.appendChild(b);
+      }
+    }
+
+    async function loadDbTable() {
+      const err = document.getElementById('dbError');
+      err.hidden = true;
+      dbState.limit = Number(document.getElementById('dbLimit').value) || 25;
+      const q = document.getElementById('dbQ').value.trim();
+      const params = new URLSearchParams({
+        limit: String(dbState.limit),
+        offset: String(dbState.offset),
+      });
+      if (q) params.set('q', q);
+
+      try {
+        const data = await Admin.api('GET', `/api/admin/db/table/${encodeURIComponent(dbState.current)}?${params}`);
+        dbState.total = data.total;
+        document.getElementById('dbMeta').textContent =
+          `Table: kitaab.${data.table} • ${data.total} total rows (sensitive hashes redacted)`;
+
+        const head = document.getElementById('dbHead');
+        head.innerHTML = `<tr>${data.columns.map((c) => `<th>${Admin.escape(c)}</th>`).join('')}</tr>`;
+
+        const tbody = document.getElementById('dbRows');
+        if (!data.rows.length) {
+          tbody.innerHTML = `<tr><td colspan="${data.columns.length}">No rows found.</td></tr>`;
+        } else {
+          tbody.innerHTML = data.rows.map((r) => `
+            <tr>${data.columns.map((c) => `<td>${Admin.escape(r[c] ?? '—')}</td>`).join('')}</tr>
+          `).join('');
+        }
+
+        const start = data.total === 0 ? 0 : dbState.offset + 1;
+        const end = Math.min(dbState.offset + data.rows.length, data.total);
+        document.getElementById('dbPageInfo').textContent = `Showing ${start}–${end} of ${data.total}`;
+        document.getElementById('dbPrev').disabled = dbState.offset <= 0;
+        document.getElementById('dbNext').disabled = dbState.offset + dbState.limit >= data.total;
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+      }
+    }
+
+    document.getElementById('dbSearchForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      dbState.offset = 0;
+      loadDbTable();
+    });
+    document.getElementById('btnDbRefresh').onclick = () => {
+      dbInitialized = false;
+      initDbExplorer();
+    };
+    document.getElementById('dbPrev').onclick = () => {
+      dbState.offset = Math.max(0, dbState.offset - dbState.limit);
+      loadDbTable();
+    };
+    document.getElementById('dbNext').onclick = () => {
+      if (dbState.offset + dbState.limit < dbState.total) {
+        dbState.offset += dbState.limit;
+        loadDbTable();
+      }
+    };
   </script>
 </body>
 </html>

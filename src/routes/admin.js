@@ -5,6 +5,7 @@ import {
   signAdminToken,
   verifyPasscode,
 } from '../auth.js';
+import { config } from '../config.js';
 import { pool, query, queryResult } from '../db.js';
 
 export const adminRouter = Router();
@@ -284,5 +285,201 @@ adminRouter.get('/jewellers/:id', requireAdmin, async (req, res) => {
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Failed to load jeweller' });
+  }
+});
+
+const DB_TABLES = {
+  jewellers: {
+    columns: ['id', 'name', 'passcode_hash', 'security_question', 'security_answer_hash', 'birth_month', 'created_at'],
+    searchCols: ['name', 'security_question', 'birth_month'],
+    redact: new Set(['passcode_hash', 'security_answer_hash']),
+  },
+  customers: {
+    columns: ['id', 'jeweller_id', 'name', 'created_at'],
+    searchCols: ['name'],
+    redact: new Set(),
+  },
+  transactions: {
+    columns: ['id', 'jeweller_id', 'customer_id', 'type', 'category', 'date', 'fine', 'weight', 'amount', 'created_at'],
+    searchCols: ['type', 'category', 'date::text'],
+    redact: new Set(),
+  },
+  admins: {
+    columns: ['id', 'username', 'password_hash', 'created_at'],
+    searchCols: ['username'],
+    redact: new Set(['password_hash']),
+  },
+};
+
+function sanitizeRow(row, redactSet) {
+  if (!redactSet || !redactSet.size) return row;
+  const out = { ...row };
+  for (const col of redactSet) {
+    if (col in out) out[col] = out[col] ? '[REDACTED]' : null;
+  }
+  return out;
+}
+
+adminRouter.get('/system', requireAdmin, async (_req, res) => {
+  const started = Date.now();
+  try {
+    const [ver] = await query('SELECT version() AS version');
+    const dbLatency = Date.now() - started;
+
+    const tableStats = [];
+    for (const table of Object.keys(DB_TABLES)) {
+      const [cnt] = await query(`SELECT COUNT(*)::int AS c FROM kitaab.${table}`);
+      const [sz] = await query(
+        `SELECT pg_size_pretty(pg_total_relation_size('kitaab.${table}')) AS size`
+      );
+      tableStats.push({
+        name: table,
+        rows: cnt.c,
+        size: sz?.size || '—',
+        columns: DB_TABLES[table].columns.length,
+      });
+    }
+
+    const mem = process.memoryUsage();
+    return res.json({
+      status: 'success',
+      api: {
+        app: 'kitaab',
+        version: '1.0.1',
+        node_version: process.version,
+        env: config.nodeEnv,
+        uptime_sec: Math.floor(process.uptime()),
+        memory_rss_mb: Math.round(mem.rss / 1024 / 1024),
+        memory_heap_mb: Math.round(mem.heapUsed / 1024 / 1024),
+        timestamp: new Date().toISOString(),
+      },
+      database: {
+        connected: true,
+        latency_ms: dbLatency,
+        schema: 'kitaab',
+        pg_version: String(ver?.version || '').split(' ').slice(0, 2).join(' '),
+        tables: tableStats,
+      },
+      integrations: {
+        jwt_configured: Boolean(config.jwt.secret),
+        admin_configured: Boolean(config.admin.password),
+        cloudinary_configured: Boolean(config.cloudinary.cloudName && config.cloudinary.apiKey && config.cloudinary.apiSecret),
+      },
+    });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to inspect system' });
+  }
+});
+
+adminRouter.post('/api-check', requireAdmin, async (_req, res) => {
+  const checks = [];
+  async function runCheck(name, fn) {
+    const t0 = Date.now();
+    try {
+      const detail = await fn();
+      checks.push({ name, ok: true, latency_ms: Date.now() - t0, detail: detail || 'OK' });
+    } catch (e) {
+      checks.push({ name, ok: false, latency_ms: Date.now() - t0, detail: e.message || 'Failed' });
+    }
+  }
+
+  await runCheck('PostgreSQL SELECT 1', async () => {
+    await query('SELECT 1');
+    return 'Connected';
+  });
+  for (const table of Object.keys(DB_TABLES)) {
+    await runCheck(`Table kitaab.${table}`, async () => {
+      const [r] = await query(`SELECT COUNT(*)::int AS c FROM kitaab.${table}`);
+      return `${r.c} rows`;
+    });
+  }
+  await runCheck('Auth & JWT config', async () => {
+    if (!config.jwt.secret) throw new Error('JWT_SECRET missing');
+    return 'Configured';
+  });
+  await runCheck('Cloudinary config', async () => {
+    return config.cloudinary.cloudName ? `Cloud: ${config.cloudinary.cloudName}` : 'Not configured (optional)';
+  });
+
+  return res.json({
+    status: 'success',
+    all_ok: checks.every((c) => c.ok),
+    checked_at: new Date().toISOString(),
+    checks,
+  });
+});
+
+adminRouter.get('/db/tables', requireAdmin, async (_req, res) => {
+  try {
+    const schemaCols = await query(
+      `SELECT table_name, column_name, data_type, is_nullable
+       FROM information_schema.columns
+       WHERE table_schema = 'kitaab'
+       ORDER BY table_name, ordinal_position`
+    );
+    const tables = [];
+    for (const name of Object.keys(DB_TABLES)) {
+      const [cnt] = await query(`SELECT COUNT(*)::int AS c FROM kitaab.${name}`);
+      tables.push({
+        name,
+        rows: cnt.c,
+        columns: schemaCols
+          .filter((c) => c.table_name === name)
+          .map((c) => ({
+            name: c.column_name,
+            type: c.data_type,
+            nullable: c.is_nullable === 'YES',
+            redacted: DB_TABLES[name].redact.has(c.column_name),
+          })),
+      });
+    }
+    return res.json({ status: 'success', tables });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to list database tables' });
+  }
+});
+
+adminRouter.get('/db/table/:name', requireAdmin, async (req, res) => {
+  try {
+    const name = String(req.params.name || '').trim().toLowerCase();
+    const meta = DB_TABLES[name];
+    if (!meta) {
+      return res.status(404).json({ status: 'error', message: 'Unknown table' });
+    }
+    const limit = Math.min(Math.max(Number(req.query.limit) || 25, 1), 100);
+    const offset = Math.max(Number(req.query.offset) || 0, 0);
+    const q = String(req.query.q || '').trim().toLowerCase();
+
+    const params = [];
+    let where = '';
+    if (q && meta.searchCols.length) {
+      const likes = meta.searchCols.map((c) => {
+        params.push(`%${q}%`);
+        return `LOWER(COALESCE(${c}, '')) LIKE ?`;
+      });
+      where = 'WHERE ' + likes.join(' OR ');
+    }
+
+    const [cnt] = await query(`SELECT COUNT(*)::int AS c FROM kitaab.${name} ${where}`, params);
+    const selectCols = meta.columns.join(', ');
+    const rows = await query(
+      `SELECT ${selectCols} FROM kitaab.${name} ${where} ORDER BY id DESC LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+
+    return res.json({
+      status: 'success',
+      table: name,
+      total: cnt.c,
+      limit,
+      offset,
+      columns: meta.columns,
+      rows: rows.map((r) => sanitizeRow(r, meta.redact)),
+    });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to query table' });
   }
 });

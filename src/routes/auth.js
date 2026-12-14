@@ -131,11 +131,13 @@ authRouter.post('/set-security', requireJeweller, async (req, res) => {
       return res.status(400).json({ status: 'error', message: 'Security question and answer required' });
     }
     const answerHash = await hashPasscode(answer.toLowerCase());
+    const monthNorm = birthMonth ? birthMonth.trim().toLowerCase() : '';
+    const monthHash = monthNorm ? await hashPasscode(monthNorm) : '';
     await query(
       `UPDATE kitaab.jewellers
        SET security_question = ?, security_answer = ?, birth_month = COALESCE(NULLIF(?, ''), birth_month)
        WHERE id = ?`,
-      [question, answerHash, birthMonth, req.jeweller.sub]
+      [question, answerHash, monthHash, req.jeweller.sub]
     );
     return res.json({ status: 'success' });
   } catch (e) {
@@ -258,7 +260,23 @@ authRouter.post('/forgot/birth-month', async (req, res) => {
     if (locked) {
       return res.status(429).json({ status: 'error', message: locked });
     }
-    if (String(rows[0].birth_month).toLowerCase() !== birthMonth.toLowerCase()) {
+    const stored = String(rows[0].birth_month || '');
+    const candidate = birthMonth.trim().toLowerCase();
+    let ok = false;
+    if (stored.startsWith('$2')) {
+      ok = await verifyPasscode(candidate, stored);
+    } else {
+      // Legacy plaintext month — accept once, then upgrade to hash
+      ok = stored.toLowerCase() === candidate;
+      if (ok) {
+        const upgraded = await hashPasscode(candidate);
+        await query(`UPDATE kitaab.jewellers SET birth_month = ? WHERE id = ?`, [
+          upgraded,
+          rows[0].id,
+        ]);
+      }
+    }
+    if (!ok) {
       const fail = await registerRecoveryFailure(rows[0].id, rows[0].recovery_fails);
       return res.status(fail.status).json({ status: 'error', message: fail.message });
     }
@@ -298,5 +316,31 @@ authRouter.post('/reset-passcode', async (req, res) => {
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Reset failed' });
+  }
+});
+
+authRouter.post('/change-passcode', requireJeweller, async (req, res) => {
+  try {
+    const currentPasscode = String(req.body.current_passcode || '');
+    const newPasscode = String(req.body.new_passcode || '');
+    if (!currentPasscode || newPasscode.length < 4) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Current passcode and a new passcode (min 4 characters) are required',
+      });
+    }
+    const rows = await query(
+      'SELECT id, passcode_hash FROM kitaab.jewellers WHERE id = ? LIMIT 1',
+      [req.jeweller.sub]
+    );
+    if (!rows.length || !(await verifyPasscode(currentPasscode, rows[0].passcode_hash))) {
+      return res.status(401).json({ status: 'error', message: 'Current passcode is incorrect' });
+    }
+    const hash = await hashPasscode(newPasscode);
+    await query('UPDATE kitaab.jewellers SET passcode_hash = ? WHERE id = ?', [hash, req.jeweller.sub]);
+    return res.json({ status: 'success', message: 'Passcode updated' });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Could not change passcode' });
   }
 });

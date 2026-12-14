@@ -5,6 +5,9 @@ import { query } from './db.js';
 
 /** Upsert operator admin from env so login always matches ADMIN_USERNAME / ADMIN_PASSWORD */
 export async function ensureAdminSeeded() {
+  if (!config.admin.password || !config.jwt.secret) {
+    throw new Error('ADMIN_PASSWORD and JWT_SECRET are required to seed admin');
+  }
   const hash = await bcrypt.hash(config.admin.password, 12);
   const existing = await query(
     'SELECT id FROM kitaab.admins WHERE username = ? LIMIT 1',

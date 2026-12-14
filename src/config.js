@@ -11,6 +11,8 @@ function env(name, fallback = '') {
   return v;
 }
 
+const isProd = (process.env.NODE_ENV || 'development') === 'production';
+
 export const config = {
   port: Number(process.env.PORT || 3000),
   nodeEnv: process.env.NODE_ENV || 'development',
@@ -31,13 +33,18 @@ export const config = {
   },
   admin: {
     username: env('ADMIN_USERNAME', 'admin'),
-    password: env('ADMIN_PASSWORD', 'Jay@111724'),
+    // No hardcoded default — must set ADMIN_PASSWORD in env
+    password: env('ADMIN_PASSWORD'),
   },
   jwt: {
-    secret: env('JWT_SECRET', 'dev-only-change-me'),
+    // No weak default in production
+    secret: env('JWT_SECRET'),
     expiresIn: env('JWT_EXPIRES_IN', '30d'),
   },
-  corsOrigins: env('CORS_ORIGINS', '*')
+  corsOrigins: env(
+    'CORS_ORIGINS',
+    isProd ? '' : '*',
+  )
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
@@ -48,7 +55,8 @@ export function missingCriticalEnv() {
     ['DB_HOST', config.db.host],
     ['DB_USER', config.db.user],
     ['DB_PASSWORD', config.db.password],
-    ['JWT_SECRET', config.jwt.secret === 'dev-only-change-me' ? '' : config.jwt.secret],
+    ['JWT_SECRET', config.jwt.secret],
+    ['ADMIN_PASSWORD', config.admin.password],
   ];
   return needed.filter(([, v]) => !v).map(([k]) => k);
 }

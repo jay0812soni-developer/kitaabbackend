@@ -10,7 +10,7 @@ import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/admin.js';
 import { customersRouter } from './routes/customers.js';
 import { transactionsRouter } from './routes/transactions.js';
-import { apiLimiter, authLimiter, securityHeaders } from './security.js';
+import { apiLimiter, authLimiter, adminLimiter, securityHeaders } from './security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -38,16 +38,36 @@ app.use('/api/auth/signup', authLimiter);
 app.use('/api/auth/forgot', authLimiter);
 app.use('/api/auth/forgot/birth-month', authLimiter);
 app.use('/api/auth/reset-passcode', authLimiter);
+app.use('/api/auth/change-passcode', authLimiter);
 app.use('/api/auth/security-question', authLimiter);
 app.use('/api/admin/login', authLimiter);
 
 app.get('/health', async (_req, res) => {
+  const started = Date.now();
   try {
     await pool.query('SELECT 1');
-    res.json({ ok: true, app: 'kitaab', version: '1.0.1' });
+    res.json({
+      ok: true,
+      app: 'kitaab',
+      version: '1.0.1',
+      db: 'connected',
+      db_latency_ms: Date.now() - started,
+      uptime_sec: Math.floor(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
   } catch {
-    res.status(503).json({ ok: false });
+    res.status(503).json({
+      ok: false,
+      app: 'kitaab',
+      version: '1.0.1',
+      db: 'disconnected',
+      timestamp: new Date().toISOString(),
+    });
   }
+});
+
+app.get('/', (_req, res) => {
+  res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
 });
 
 // Force trailing slash so relative/base assets resolve under /admin/.
@@ -61,9 +81,10 @@ app.use((req, res, next) => {
   next();
 });
 app.use('/admin', express.static(adminDir, { index: 'index.html', redirect: false }));
+app.use(express.static(path.join(__dirname, '..', 'public'), { index: false }));
 
 app.use('/api/auth', authRouter);
-app.use('/api/admin', adminRouter);
+app.use('/api/admin', adminLimiter, adminRouter);
 app.use('/api/customers', customersRouter);
 app.use('/api/transactions', transactionsRouter);
 
