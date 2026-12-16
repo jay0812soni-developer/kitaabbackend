@@ -6,7 +6,7 @@ import { config, missingCriticalEnv } from './config.js';
 import { ensureAdminSeeded } from './auth.js';
 import { ensureSchemaExtras } from './schemaExtras.js';
 import { pool } from './db.js';
-import { redisPing } from './redis.js';
+import { cacheGet, cacheSet, redisPing } from './redis.js';
 import { signupQueue } from './queue.js';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/admin.js';
@@ -87,6 +87,43 @@ app.use((req, res, next) => {
 });
 app.use('/admin', express.static(adminDir, { index: 'index.html', redirect: false }));
 app.use(express.static(path.join(__dirname, '..', 'public'), { index: false }));
+
+app.get('/api/app/version', async (req, res) => {
+  try {
+    let cfg = await cacheGet('kitaab:app_version');
+    if (!cfg) {
+      const r = await pool.query(
+        `SELECT latest_version_code, latest_version_name, min_supported_version_code,
+                force_update, release_notes, play_store_url, updated_at
+         FROM kitaab.app_config WHERE id = 1 LIMIT 1`
+      );
+      cfg = r.rows[0] || {
+        latest_version_code: 10006,
+        latest_version_name: '1.1.3',
+        min_supported_version_code: 10004,
+        force_update: false,
+        release_notes: '',
+        play_store_url: 'https://play.google.com/store/apps/details?id=com.jeweller.ledger',
+      };
+      await cacheSet('kitaab:app_version', cfg, 60);
+    }
+    const clientCode = Number(req.query.version_code || 0);
+    const updateAvailable = clientCode > 0 ? clientCode < Number(cfg.latest_version_code) : false;
+    const mustUpdate =
+      clientCode > 0 &&
+      (Boolean(cfg.force_update && updateAvailable) ||
+        clientCode < Number(cfg.min_supported_version_code));
+    return res.json({
+      status: 'success',
+      ...cfg,
+      update_available: updateAvailable,
+      must_update: mustUpdate,
+    });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to check app version' });
+  }
+});
 
 app.use('/api/auth', authRouter);
 app.use('/api/admin', adminLimiter, adminRouter);

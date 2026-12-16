@@ -122,6 +122,23 @@
         </table>
       </div>
     </section>
+
+    <section class="panel">
+      <h2>Android App Version &amp; Update Popup</h2>
+      <p class="muted">Users with an older version see an in-app Play Store update popup on login.</p>
+      <form id="appVerForm" class="search">
+        <label style="flex:1;min-width:140px">Latest Code<input id="avCode" type="number" required /></label>
+        <label style="flex:1;min-width:140px">Latest Name<input id="avName" required /></label>
+        <label style="flex:1;min-width:140px">Min Supported Code<input id="avMinCode" type="number" required /></label>
+        <label style="flex:2;min-width:220px">Play Store URL<input id="avUrl" required /></label>
+        <label style="flex:2;min-width:240px">Release Notes<input id="avNotes" /></label>
+        <label style="display:flex;align-items:center;gap:8px;margin-bottom:0">
+          <input id="avForce" type="checkbox" style="width:auto" /> Force update
+        </label>
+        <button type="submit" style="width:auto">Save Version</button>
+      </form>
+      <p id="avMsg" class="muted" style="margin-top:8px"></p>
+    </section>
   </div>
 
   <div id="tab-database" hidden>
@@ -390,10 +407,44 @@
           </tr>
         `).join('');
         await runApiCheck();
+        await loadAppVersion();
       } catch (ex) {
         document.getElementById('sysMeta').textContent = ex.message;
       }
     }
+
+    async function loadAppVersion() {
+      try {
+        const res = await Admin.api('GET', '/api/admin/app-version');
+        const av = res.app_version;
+        if (!av) return;
+        document.getElementById('avCode').value = av.latest_version_code;
+        document.getElementById('avName').value = av.latest_version_name;
+        document.getElementById('avMinCode').value = av.min_supported_version_code;
+        document.getElementById('avUrl').value = av.play_store_url || '';
+        document.getElementById('avNotes').value = av.release_notes || '';
+        document.getElementById('avForce').checked = Boolean(av.force_update);
+      } catch (_) {}
+    }
+
+    document.getElementById('appVerForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('avMsg');
+      msg.textContent = 'Saving…';
+      try {
+        await Admin.api('PUT', '/api/admin/app-version', {
+          latest_version_code: Number(document.getElementById('avCode').value),
+          latest_version_name: document.getElementById('avName').value.trim(),
+          min_supported_version_code: Number(document.getElementById('avMinCode').value),
+          play_store_url: document.getElementById('avUrl').value.trim(),
+          release_notes: document.getElementById('avNotes').value.trim(),
+          force_update: document.getElementById('avForce').checked,
+        });
+        msg.textContent = 'Saved! App update config is now live.';
+      } catch (ex) {
+        msg.textContent = ex.message;
+      }
+    });
 
     async function runApiCheck() {
       const tbody = document.getElementById('checkRows');

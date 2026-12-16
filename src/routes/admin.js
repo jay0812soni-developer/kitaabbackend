@@ -7,6 +7,7 @@ import {
 } from '../auth.js';
 import { config } from '../config.js';
 import { pool, query, queryResult } from '../db.js';
+import { cacheDel } from '../redis.js';
 
 export const adminRouter = Router();
 
@@ -481,5 +482,56 @@ adminRouter.get('/db/table/:name', requireAdmin, async (req, res) => {
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Failed to query table' });
+  }
+});
+
+adminRouter.get('/app-version', requireAdmin, async (_req, res) => {
+  try {
+    const rows = await query(
+      `SELECT latest_version_code, latest_version_name, min_supported_version_code,
+              force_update, release_notes, play_store_url, updated_at
+       FROM kitaab.app_config WHERE id = 1 LIMIT 1`
+    );
+    return res.json({ status: 'success', app_version: rows[0] || null });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to load app version' });
+  }
+});
+
+adminRouter.put('/app-version', requireAdmin, async (req, res) => {
+  try {
+    const latestCode = Number(req.body.latest_version_code);
+    const latestName = String(req.body.latest_version_name || '').trim();
+    const minCode = Number(req.body.min_supported_version_code || latestCode);
+    const forceUpdate = Boolean(req.body.force_update);
+    const releaseNotes = String(req.body.release_notes || '').trim();
+    const playStoreUrl =
+      String(req.body.play_store_url || '').trim() ||
+      'https://play.google.com/store/apps/details?id=com.jeweller.ledger';
+
+    if (!Number.isInteger(latestCode) || latestCode < 1 || !latestName) {
+      return res.status(400).json({ status: 'error', message: 'Valid version code and name required' });
+    }
+    const rows = await query(
+      `INSERT INTO kitaab.app_config
+         (id, latest_version_code, latest_version_name, min_supported_version_code, force_update, release_notes, play_store_url, updated_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?, NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         latest_version_code = EXCLUDED.latest_version_code,
+         latest_version_name = EXCLUDED.latest_version_name,
+         min_supported_version_code = EXCLUDED.min_supported_version_code,
+         force_update = EXCLUDED.force_update,
+         release_notes = EXCLUDED.release_notes,
+         play_store_url = EXCLUDED.play_store_url,
+         updated_at = NOW()
+       RETURNING *`,
+      [latestCode, latestName, minCode, forceUpdate, releaseNotes, playStoreUrl]
+    );
+    await cacheDel('kitaab:app_version');
+    return res.json({ status: 'success', app_version: rows[0] });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to update app version' });
   }
 });

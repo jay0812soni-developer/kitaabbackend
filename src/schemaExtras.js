@@ -42,6 +42,23 @@ export async function ensureSchemaExtras() {
       ON kitaab.transactions (jeweller_id, client_id)
       WHERE client_id IS NOT NULL
     `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.app_config (
+        id INT PRIMARY KEY DEFAULT 1,
+        latest_version_code INT NOT NULL DEFAULT 10006,
+        latest_version_name VARCHAR(32) NOT NULL DEFAULT '1.1.3',
+        min_supported_version_code INT NOT NULL DEFAULT 10004,
+        force_update BOOLEAN NOT NULL DEFAULT FALSE,
+        release_notes TEXT NOT NULL DEFAULT '',
+        play_store_url TEXT NOT NULL DEFAULT 'https://play.google.com/store/apps/details?id=com.jeweller.ledger',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      INSERT INTO kitaab.app_config (id, latest_version_code, latest_version_name, min_supported_version_code, force_update, release_notes)
+      VALUES (1, 10006, '1.1.3', 10004, FALSE, 'Offline-first ledger, improved View Ledger, biometric lock, and stability fixes.')
+      ON CONFLICT (id) DO NOTHING
+    `);
   } catch (e) {
     // TiDB / older PG may not support IF NOT EXISTS on ADD COLUMN
     try {
