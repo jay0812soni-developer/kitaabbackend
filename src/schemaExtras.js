@@ -8,6 +8,18 @@ export async function ensureSchemaExtras() {
       ALTER TABLE kitaab.jewellers
       ADD COLUMN IF NOT EXISTS recovery_fails INT NOT NULL DEFAULT 0
     `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_jewellers_lower_name
+      ON kitaab.jewellers (LOWER(name))
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_customers_jeweller_id
+      ON kitaab.customers (jeweller_id)
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_transactions_jeweller_date
+      ON kitaab.transactions (jeweller_id, date DESC)
+    `);
   } catch (e) {
     // TiDB / older PG may not support IF NOT EXISTS on ADD COLUMN
     try {

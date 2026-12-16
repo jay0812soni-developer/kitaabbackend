@@ -11,6 +11,9 @@ export const pool = new Pool({
   database: config.db.database,
   ssl: config.db.ssl ? { rejectUnauthorized: false } : false,
   max: 10,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000,
+  keepAlive: true,
 });
 
 function toPg(sql) {
