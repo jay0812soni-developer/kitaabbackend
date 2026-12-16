@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireJeweller } from '../auth.js';
 import { query, queryResult } from '../db.js';
+import { cacheDelPrefix, cacheGet, cacheSet } from '../redis.js';
 
 export const transactionsRouter = Router();
 transactionsRouter.use(requireJeweller);
@@ -29,6 +30,11 @@ transactionsRouter.get('/khatabook', async (req, res) => {
     const category = req.query.category ? String(req.query.category) : null;
     const from = req.query.from || null;
     const to = req.query.to || null;
+    const cacheKey = `kitaab:tx:${req.jeweller.sub}:kb:${category || 'all'}:${from || ''}:${to || ''}`;
+    const cached = await cacheGet(cacheKey);
+    if (cached) {
+      return res.json({ ...cached, cached: true });
+    }
     let sql = `
       SELECT t.*, c.name AS customer_name
       FROM kitaab.transactions t
@@ -45,12 +51,14 @@ transactionsRouter.get('/khatabook', async (req, res) => {
     }
     sql += ' ORDER BY t.date DESC, t.id DESC';
     const rows = await query(sql, params);
-    return res.json({
+    const payload = {
       status: 'success',
       transactions: rows,
       net: sumNet(rows),
       count: rows.length,
-    });
+    };
+    await cacheSet(cacheKey, payload, 60);
+    return res.json(payload);
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Failed to load khatabook' });
@@ -91,6 +99,7 @@ transactionsRouter.post('/', async (req, res) => {
        VALUES (?,?,?,?,?,?,?,?,?) RETURNING *`,
       [req.jeweller.sub, customerId, type, category, date, fine, weight, amount, clientId]
     );
+    await cacheDelPrefix(`kitaab:tx:${req.jeweller.sub}:`);
     return res.status(201).json({ status: 'success', transaction: result.rows[0] });
   } catch (e) {
     console.error(e);
@@ -174,6 +183,7 @@ transactionsRouter.put('/:id', async (req, res) => {
     if (!rows.length) {
       return res.status(404).json({ status: 'error', message: 'Not found' });
     }
+    await cacheDelPrefix(`kitaab:tx:${req.jeweller.sub}:`);
     return res.json({ status: 'success', transaction: rows[0] });
   } catch (e) {
     console.error(e);
@@ -191,6 +201,7 @@ transactionsRouter.delete('/:id', async (req, res) => {
     if (!rows.length) {
       return res.status(404).json({ status: 'error', message: 'Not found' });
     }
+    await cacheDelPrefix(`kitaab:tx:${req.jeweller.sub}:`);
     return res.json({ status: 'success' });
   } catch (e) {
     console.error(e);

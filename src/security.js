@@ -1,4 +1,15 @@
 import rateLimit from 'express-rate-limit';
+import RedisStore from 'rate-limit-redis';
+import { getRedisClient } from './redis.js';
+
+function makeStore(prefix) {
+  const redis = getRedisClient();
+  if (!redis) return undefined;
+  return new RedisStore({
+    prefix: `kitaab:rl:${prefix}:`,
+    sendCommand: (...args) => redis.call(...args),
+  });
+}
 
 export function securityHeaders(_req, res, next) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -22,6 +33,8 @@ export const authLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  passOnStoreError: true,
+  store: makeStore('auth'),
   message: { status: 'error', message: 'Too many attempts. Try again later.' },
 });
 
@@ -30,6 +43,8 @@ export const apiLimiter = rateLimit({
   max: 400,
   standardHeaders: true,
   legacyHeaders: false,
+  passOnStoreError: true,
+  store: makeStore('api'),
 });
 
 export const adminLimiter = rateLimit({
@@ -37,6 +52,8 @@ export const adminLimiter = rateLimit({
   max: 180,
   standardHeaders: true,
   legacyHeaders: false,
+  passOnStoreError: true,
+  store: makeStore('admin'),
   message: { status: 'error', message: 'Too many admin requests. Try again later.' },
 });
 

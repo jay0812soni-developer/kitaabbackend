@@ -1,16 +1,23 @@
 import { Router } from 'express';
 import { requireJeweller } from '../auth.js';
 import { pool, query, queryResult } from '../db.js';
+import { cacheDel, cacheDelPrefix, cacheGet, cacheSet } from '../redis.js';
 
 export const customersRouter = Router();
 customersRouter.use(requireJeweller);
 
 customersRouter.get('/', async (req, res) => {
   try {
+    const cacheKey = `kitaab:cust:${req.jeweller.sub}`;
+    const cached = await cacheGet(cacheKey);
+    if (cached) {
+      return res.json({ status: 'success', customers: cached, cached: true });
+    }
     const rows = await query(
       'SELECT id, name, created_at FROM kitaab.customers WHERE jeweller_id = ? ORDER BY name ASC',
       [req.jeweller.sub]
     );
+    await cacheSet(cacheKey, rows, 60);
     return res.json({ status: 'success', customers: rows });
   } catch (e) {
     console.error(e);
@@ -38,6 +45,7 @@ customersRouter.post('/', async (req, res) => {
       'INSERT INTO kitaab.customers (jeweller_id, name, client_id) VALUES (?, ?, ?) RETURNING id, name, created_at',
       [req.jeweller.sub, name, clientId]
     );
+    await cacheDel(`kitaab:cust:${req.jeweller.sub}`);
     return res.status(201).json({ status: 'success', customer: result.rows[0] });
   } catch (e) {
     console.error(e);
@@ -61,6 +69,8 @@ customersRouter.put('/:id', async (req, res) => {
     if (!rows.length) {
       return res.status(404).json({ status: 'error', message: 'Customer not found' });
     }
+    await cacheDel(`kitaab:cust:${req.jeweller.sub}`);
+    await cacheDelPrefix(`kitaab:tx:${req.jeweller.sub}:`);
     return res.json({ status: 'success', customer: rows[0] });
   } catch (e) {
     console.error(e);
@@ -91,6 +101,8 @@ customersRouter.delete('/:id', async (req, res) => {
       [id, jewellerId]
     );
     await client.query('COMMIT');
+    await cacheDel(`kitaab:cust:${jewellerId}`);
+    await cacheDelPrefix(`kitaab:tx:${jewellerId}:`);
     return res.json({ status: 'success' });
   } catch (e) {
     try {

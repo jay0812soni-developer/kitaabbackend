@@ -42,5 +42,11 @@ services:
         value: 30d
       - key: PUBLIC_API_URL
         sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: SIGNUP_CONCURRENCY
+        value: "4"
+      - key: DB_POOL_MAX
+        value: "20"
       - key: CORS_ORIGINS
         value: "*"

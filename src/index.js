@@ -6,6 +6,8 @@ import { config, missingCriticalEnv } from './config.js';
 import { ensureAdminSeeded } from './auth.js';
 import { ensureSchemaExtras } from './schemaExtras.js';
 import { pool } from './db.js';
+import { redisPing } from './redis.js';
+import { signupQueue } from './queue.js';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/admin.js';
 import { customersRouter } from './routes/customers.js';
@@ -46,12 +48,15 @@ app.get('/health', async (_req, res) => {
   const started = Date.now();
   try {
     await pool.query('SELECT 1');
+    const redis = await redisPing();
     res.json({
       ok: true,
       app: 'kitaab',
       version: '1.0.1',
       db: 'connected',
       db_latency_ms: Date.now() - started,
+      redis: redis.configured ? (redis.connected ? 'connected' : 'fallback') : 'memory',
+      signup_queue: signupQueue.stats(),
       uptime_sec: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
     });

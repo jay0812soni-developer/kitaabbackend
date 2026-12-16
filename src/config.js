@@ -17,6 +17,9 @@ export const config = {
   port: Number(process.env.PORT || 3000),
   nodeEnv: process.env.NODE_ENV || 'development',
   publicApiUrl: env('PUBLIC_API_URL', 'http://localhost:3000'),
+  redisUrl: env('REDIS_URL'),
+  signupConcurrency: Math.max(1, Number(process.env.SIGNUP_CONCURRENCY || 4)),
+  webConcurrency: Math.max(1, Number(process.env.WEB_CONCURRENCY || 1)),
   db: {
     host: env('DB_HOST'),
     port: Number(process.env.DB_PORT || 5432),
@@ -24,6 +27,7 @@ export const config = {
     password: env('DB_PASSWORD'),
     database: env('DB_NAME', 'postgres'),
     ssl: String(process.env.DB_SSL || 'true').toLowerCase() === 'true',
+    poolMax: Math.max(2, Number(process.env.DB_POOL_MAX || 20)),
   },
   cloudinary: {
     cloudName: env('CLOUDINARY_CLOUD_NAME'),

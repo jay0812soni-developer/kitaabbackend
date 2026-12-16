@@ -8,6 +8,8 @@ import {
 } from '../auth.js';
 import { config } from '../config.js';
 import { query, queryResult } from '../db.js';
+import { signupQueue } from '../queue.js';
+import { cacheDel, cacheGet, cacheSet } from '../redis.js';
 
 export const authRouter = Router();
 
@@ -33,11 +35,18 @@ authRouter.get('/check-name', async (req, res) => {
     if (name.length < 2) {
       return res.json({ status: 'success', available: false, reason: 'Too short' });
     }
+    const cacheKey = `kitaab:name:${name.toLowerCase()}`;
+    const cached = await cacheGet(cacheKey);
+    if (cached !== null) {
+      return res.json({ status: 'success', available: cached });
+    }
     const existing = await query(
       'SELECT id FROM kitaab.jewellers WHERE LOWER(name) = LOWER(?) LIMIT 1',
       [name]
     );
-    return res.json({ status: 'success', available: existing.length === 0 });
+    const available = existing.length === 0;
+    await cacheSet(cacheKey, available, 30);
+    return res.json({ status: 'success', available });
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Check failed' });
@@ -54,28 +63,39 @@ authRouter.post('/signup', async (req, res) => {
     if (passcode.length < 4) {
       return res.status(400).json({ status: 'error', message: 'Passcode must be at least 4 characters' });
     }
-    const existing = await query(
-      'SELECT id FROM kitaab.jewellers WHERE LOWER(name) = LOWER(?) LIMIT 1',
-      [name]
-    );
-    if (existing.length) {
-      return res.status(409).json({ status: 'error', message: 'Jeweller name already registered' });
-    }
-    const hash = await hashPasscode(passcode);
-    const result = await queryResult(
-      'INSERT INTO kitaab.jewellers (name, passcode_hash) VALUES (?, ?) RETURNING id, name',
-      [name, hash]
-    );
-    const jeweller = result.rows[0];
-    const token = signJewellerToken(jeweller);
+    const created = await signupQueue.run(async () => {
+      const existing = await query(
+        'SELECT id FROM kitaab.jewellers WHERE LOWER(name) = LOWER(?) LIMIT 1',
+        [name]
+      );
+      if (existing.length) {
+        const err = new Error('Jeweller name already registered');
+        err.status = 409;
+        throw err;
+      }
+      const hash = await hashPasscode(passcode);
+      const result = await queryResult(
+        'INSERT INTO kitaab.jewellers (name, passcode_hash) VALUES (?, ?) RETURNING id, name',
+        [name, hash]
+      );
+      return result.rows[0];
+    });
+    await cacheDel(`kitaab:name:${name.toLowerCase()}`);
+    const token = signJewellerToken(created);
     return res.status(201).json({
       status: 'success',
-      jeweller_id: jeweller.id,
-      jeweller_name: jeweller.name,
+      jeweller_id: created.id,
+      jeweller_name: created.name,
       token,
       needs_security: true,
     });
   } catch (e) {
+    if (e.status === 409) {
+      return res.status(409).json({ status: 'error', message: e.message });
+    }
+    if (e.status === 503) {
+      return res.status(503).json({ status: 'error', message: e.message });
+    }
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Signup failed' });
   }
