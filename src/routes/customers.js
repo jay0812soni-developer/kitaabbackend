@@ -21,12 +21,22 @@ customersRouter.get('/', async (req, res) => {
 customersRouter.post('/', async (req, res) => {
   try {
     const name = String(req.body.name || '').trim();
+    const clientId = req.body.client_id ? String(req.body.client_id).trim().slice(0, 64) : null;
     if (!name) {
       return res.status(400).json({ status: 'error', message: 'Name required' });
     }
+    if (clientId) {
+      const existing = await query(
+        'SELECT id, name, created_at FROM kitaab.customers WHERE jeweller_id = ? AND client_id = ? LIMIT 1',
+        [req.jeweller.sub, clientId]
+      );
+      if (existing.length) {
+        return res.status(200).json({ status: 'success', customer: existing[0] });
+      }
+    }
     const result = await queryResult(
-      'INSERT INTO kitaab.customers (jeweller_id, name) VALUES (?, ?) RETURNING id, name, created_at',
-      [req.jeweller.sub, name]
+      'INSERT INTO kitaab.customers (jeweller_id, name, client_id) VALUES (?, ?, ?) RETURNING id, name, created_at',
+      [req.jeweller.sub, name, clientId]
     );
     return res.status(201).json({ status: 'success', customer: result.rows[0] });
   } catch (e) {

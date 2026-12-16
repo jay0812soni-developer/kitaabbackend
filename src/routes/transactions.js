@@ -66,6 +66,7 @@ transactionsRouter.post('/', async (req, res) => {
     const fine = Number(req.body.fine || 0);
     const weight = Number(req.body.weight || 0);
     const amount = Number(req.body.amount || 0);
+    const clientId = req.body.client_id ? String(req.body.client_id).trim().slice(0, 64) : null;
 
     if (!customerId || !['jama', 'udhar'].includes(type) || !['gold', 'silver'].includes(category) || !date) {
       return res.status(400).json({ status: 'error', message: 'Invalid transaction fields' });
@@ -74,12 +75,21 @@ transactionsRouter.post('/', async (req, res) => {
     if (!customer) {
       return res.status(404).json({ status: 'error', message: 'Customer not found' });
     }
+    if (clientId) {
+      const existing = await query(
+        'SELECT * FROM kitaab.transactions WHERE jeweller_id = ? AND client_id = ? LIMIT 1',
+        [req.jeweller.sub, clientId]
+      );
+      if (existing.length) {
+        return res.status(200).json({ status: 'success', transaction: existing[0] });
+      }
+    }
 
     const result = await queryResult(
       `INSERT INTO kitaab.transactions
-       (jeweller_id, customer_id, type, category, date, fine, weight, amount)
-       VALUES (?,?,?,?,?,?,?,?) RETURNING *`,
-      [req.jeweller.sub, customerId, type, category, date, fine, weight, amount]
+       (jeweller_id, customer_id, type, category, date, fine, weight, amount, client_id)
+       VALUES (?,?,?,?,?,?,?,?,?) RETURNING *`,
+      [req.jeweller.sub, customerId, type, category, date, fine, weight, amount, clientId]
     );
     return res.status(201).json({ status: 'success', transaction: result.rows[0] });
   } catch (e) {
