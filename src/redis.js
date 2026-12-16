@@ -5,7 +5,9 @@ let redisClient = null;
 let redisReady = false;
 
 if (config.redisUrl) {
+  const useTls = config.redisUrl.startsWith('rediss://') || config.redisUrl.includes('.upstash.io');
   redisClient = new Redis(config.redisUrl, {
+    tls: useTls ? {} : undefined,
     maxRetriesPerRequest: 2,
     enableReadyCheck: true,
     retryStrategy(times) {
