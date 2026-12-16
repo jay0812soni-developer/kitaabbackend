@@ -34,6 +34,10 @@ export async function ensureSchemaExtras() {
       WHERE client_id IS NOT NULL
     `);
     await client.query(`
+      ALTER TABLE kitaab.jewellers
+      ALTER COLUMN birth_month TYPE VARCHAR(255)
+    `);
+    await client.query(`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_jeweller_client_id
       ON kitaab.transactions (jeweller_id, client_id)
       WHERE client_id IS NOT NULL
