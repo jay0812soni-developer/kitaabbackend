@@ -27,6 +27,23 @@ function verifyResetToken(token) {
   return Number(payload.sub);
 }
 
+authRouter.get('/check-name', async (req, res) => {
+  try {
+    const name = String(req.query.name || '').trim();
+    if (name.length < 2) {
+      return res.json({ status: 'success', available: false, reason: 'Too short' });
+    }
+    const existing = await query(
+      'SELECT id FROM kitaab.jewellers WHERE LOWER(name) = LOWER(?) LIMIT 1',
+      [name]
+    );
+    return res.json({ status: 'success', available: existing.length === 0 });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Check failed' });
+  }
+});
+
 authRouter.post('/signup', async (req, res) => {
   try {
     const name = String(req.body.name || '').trim();
