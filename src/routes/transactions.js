@@ -81,11 +81,11 @@ transactionsRouter.get('/khatabook', async (req, res) => {
       params.push(customerId);
     }
     if (from) {
-      sql += ' AND t.date >= ?';
+      sql += ' AND t.date::date >= ?::date';
       params.push(from);
     }
     if (to) {
-      sql += ' AND t.date <= ?';
+      sql += ' AND t.date::date <= ?::date';
       params.push(to);
     }
     if (q) {
@@ -202,9 +202,13 @@ transactionsRouter.get('/', async (req, res) => {
       sql += ' AND type = ?';
       params.push(type);
     }
-    if (from && to) {
-      sql += ' AND date BETWEEN ? AND ?';
-      params.push(from, to);
+    if (from) {
+      sql += ' AND date::date >= ?::date';
+      params.push(String(from).slice(0, 10));
+    }
+    if (to) {
+      sql += ' AND date::date <= ?::date';
+      params.push(String(to).slice(0, 10));
     }
     sql += ' ORDER BY date ASC, id ASC';
     const rows = await query(sql, params);
