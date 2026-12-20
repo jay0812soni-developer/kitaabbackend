@@ -3,35 +3,35 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Privacy Policy | Kitaab</title>
+  <title>KITAAB — Privacy Policy</title>
   <style>
-    body { font-family: Georgia, serif; max-width: 720px; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.6; color: #1a1a1a; background: #f7f5f1; }
-    h1, h2 { color: #1e2a33; }
-    a { color: #8c7348; }
+    body { font-family: system-ui, -apple-system, sans-serif; line-height: 1.65; color: #1c2a2a; max-width: 780px; margin: 40px auto; padding: 0 20px; background: #f4f7f6; }
+    .card { background: #fff; border: 1px solid #d7e0df; border-radius: 14px; padding: 28px; }
+    h1 { color: #0f3d3e; margin-top: 0; }
+    h2 { color: #1b2b33; font-size: 1.1rem; margin-top: 24px; }
+    a { color: #0f3d3e; }
   </style>
 </head>
 <body>
-  <h1>Kitaab Privacy Policy</h1>
-  <p><strong>Effective date:</strong> November 26, 2026</p>
-  <p>Kitaab is a cloud-connected jeweller ledger. This policy explains what we process and why.</p>
+  <div class="card">
+    <h1>Privacy Policy</h1>
+    <p><strong>Effective Date:</strong> December 20, 2026<br />
+       <strong>Platform:</strong> KITAAB Android App &amp; Web (<a href="https://jeweller-ledger.wuaze.com">jeweller-ledger.wuaze.com</a>)</p>
 
-  <h2>1. Data we process</h2>
-  <ul>
-    <li>Jeweller name and passcode (passcode stored as a one-way hash)</li>
-    <li>Optional security question/answer and birth month for passcode recovery (stored hashed)</li>
-    <li>Customer names and jama/udhar gold–silver transaction details you create</li>
-  </ul>
+    <h2>1. Information We Collect</h2>
+    <p>We store only the data required to run your jewellery ledger: your shop/jeweller name, hashed passcode, optional recovery question/birth month, customer names, and ledger transactions (date, metal category, fine, weight, amount, and optional remarks).</p>
 
-  <h2>2. How we use it</h2>
-  <p>Data is used only to provide the ledger service: authentication, recovery, customer books, Khatabook, and (for operators) the admin console. We do not sell your data.</p>
+    <h2>2. Security &amp; Audit Logging</h2>
+    <p>Passcodes and recovery answers are hashed using bcrypt. All API communication uses HTTPS/TLS. We record security and ledger audit logs (action type, timestamp, and IP) to protect your account against unauthorized access.</p>
 
-  <h2>3. Security</h2>
-  <p>API access uses HTTPS and JWT sessions. Passcodes and recovery factors are hashed. Failed recovery attempts are rate-limited and temporarily locked after repeated failures.</p>
+    <h2>3. No Third-Party Data Selling</h2>
+    <p>We never sell, rent, or share your customer lists or transaction data with advertisers or third parties.</p>
 
-  <h2>4. Your choices</h2>
-  <p>You can update recovery settings in-app, delete customers/transactions, or request account removal by contacting the operator who manages your Kitaab deployment.</p>
+    <h2>4. Local Storage &amp; Offline Sync</h2>
+    <p>On Android, ledger data is cached locally on your device so it works offline and syncs automatically to our cloud database when connected. You may also enable Biometric App Lock for local protection.</p>
 
-  <h2>5. Contact</h2>
-  <p>Contact the deployment operator for privacy requests related to your jeweller account.</p>
+    <h2>5. Contact &amp; Terms</h2>
+    <p>See our <a href="/terms.html">Terms &amp; Conditions</a>. You may delete customers, transactions, or request account removal at any time.</p>
+  </div>
 </body>
 </html>

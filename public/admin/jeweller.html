@@ -64,10 +64,20 @@
             <th>Amount</th>
           </tr>
         </thead>
-        <tbody id="txns"></tbody>
-      </table>
-    </div>
-  </section>
+          <tbody id="txns"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" style="margin-top:20px">
+      <h2>User Activity &amp; Audit Logs</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Time</th><th>Action</th><th>Entity</th><th>Details</th><th>IP</th></tr></thead>
+          <tbody id="auditLogs"></tbody>
+        </table>
+      </div>
+    </section>
 
   <script src="/admin/admin.js"></script>
   <script>
@@ -153,6 +163,19 @@
         document.getElementById('s-net').textContent = Number(payload.nets.amount || 0).toLocaleString('en-IN');
         renderCustomers();
         renderTxns();
+        const aBody = document.getElementById('auditLogs');
+        const logs = payload.audit_logs || [];
+        aBody.innerHTML = logs.length
+          ? logs.map((l) =>
+              `<tr>
+                <td>${Admin.escape(String(l.created_at || '').replace('T', ' ').slice(0, 19))}</td>
+                <td><code>${Admin.escape(l.action)}</code></td>
+                <td>${Admin.escape((l.entity_type || '') + (l.entity_id ? ' #' + l.entity_id : ''))}</td>
+                <td><code>${Admin.escape(l.details ? JSON.stringify(l.details) : '—')}</code></td>
+                <td>${Admin.escape(l.ip_address || '—')}</td>
+              </tr>`
+            ).join('')
+          : '<tr><td colspan="5">No audit logs recorded yet</td></tr>';
       } catch (ex) {
         const err = document.getElementById('error');
         err.textContent = ex.message;

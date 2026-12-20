@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { logAudit } from '../audit.js';
 import { requireJeweller } from '../auth.js';
 import { pool, query, queryResult } from '../db.js';
 import { cacheDel, cacheDelPrefix, cacheGet, cacheSet } from '../redis.js';
@@ -46,6 +47,15 @@ customersRouter.post('/', async (req, res) => {
       [req.jeweller.sub, name, clientId]
     );
     await cacheDel(`kitaab:cust:${req.jeweller.sub}`);
+    await logAudit(req, {
+      actorType: 'jeweller',
+      actorId: req.jeweller.sub,
+      actorName: req.jeweller.name,
+      action: 'CUSTOMER_CREATE',
+      entityType: 'customer',
+      entityId: result.rows[0].id,
+      details: { name: result.rows[0].name },
+    });
     return res.status(201).json({ status: 'success', customer: result.rows[0] });
   } catch (e) {
     console.error(e);
@@ -71,6 +81,15 @@ customersRouter.put('/:id', async (req, res) => {
     }
     await cacheDel(`kitaab:cust:${req.jeweller.sub}`);
     await cacheDelPrefix(`kitaab:tx:${req.jeweller.sub}:`);
+    await logAudit(req, {
+      actorType: 'jeweller',
+      actorId: req.jeweller.sub,
+      actorName: req.jeweller.name,
+      action: 'CUSTOMER_UPDATE',
+      entityType: 'customer',
+      entityId: id,
+      details: { name },
+    });
     return res.json({ status: 'success', customer: rows[0] });
   } catch (e) {
     console.error(e);
@@ -103,6 +122,14 @@ customersRouter.delete('/:id', async (req, res) => {
     await client.query('COMMIT');
     await cacheDel(`kitaab:cust:${jewellerId}`);
     await cacheDelPrefix(`kitaab:tx:${jewellerId}:`);
+    await logAudit(req, {
+      actorType: 'jeweller',
+      actorId: jewellerId,
+      actorName: req.jeweller.name,
+      action: 'CUSTOMER_DELETE',
+      entityType: 'customer',
+      entityId: id,
+    });
     return res.json({ status: 'success' });
   } catch (e) {
     try {

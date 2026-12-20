@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
+import { logAudit } from '../audit.js';
 import {
   hashPasscode,
   requireJeweller,
@@ -81,6 +82,14 @@ authRouter.post('/signup', async (req, res) => {
       return result.rows[0];
     });
     await cacheDel(`kitaab:name:${name.toLowerCase()}`);
+    await logAudit(req, {
+      actorType: 'jeweller',
+      actorId: created.id,
+      actorName: created.name,
+      action: 'SIGNUP',
+      entityType: 'jeweller',
+      entityId: created.id,
+    });
     const token = signJewellerToken(created);
     return res.status(201).json({
       status: 'success',
@@ -118,6 +127,14 @@ authRouter.post('/login', async (req, res) => {
     }
     const token = signJewellerToken(rows[0]);
     const needsSecurity = !rows[0].security_answer;
+    await logAudit(req, {
+      actorType: 'jeweller',
+      actorId: rows[0].id,
+      actorName: rows[0].name,
+      action: 'LOGIN',
+      entityType: 'jeweller',
+      entityId: rows[0].id,
+    });
     return res.json({
       status: 'success',
       jeweller_id: rows[0].id,
@@ -176,6 +193,15 @@ authRouter.post('/set-security', requireJeweller, async (req, res) => {
        WHERE id = ?`,
       [question, answerHash, monthHash, req.jeweller.sub]
     );
+    await logAudit(req, {
+      actorType: 'jeweller',
+      actorId: req.jeweller.sub,
+      actorName: req.jeweller.name,
+      action: 'SECURITY_UPDATE',
+      entityType: 'jeweller',
+      entityId: req.jeweller.sub,
+      details: { has_birth_month: Boolean(monthHash) },
+    });
     return res.json({ status: 'success' });
   } catch (e) {
     console.error(e);

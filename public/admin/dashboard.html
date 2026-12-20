@@ -24,6 +24,7 @@
     <button type="button" class="tab active" data-tab="overview">Overview &amp; Jewellers</button>
     <button type="button" class="tab" data-tab="health">API &amp; System Health</button>
     <button type="button" class="tab" data-tab="database">Database Explorer</button>
+    <button type="button" class="tab" data-tab="audit">Audit Logs</button>
   </nav>
 
   <div id="tab-overview">
@@ -169,6 +170,51 @@
         <button type="button" class="ghost" id="dbPrev">Previous</button>
         <span class="muted" id="dbPageInfo" style="margin:0"></span>
         <button type="button" class="ghost" id="dbNext">Next</button>
+      </div>
+    </section>
+  </div>
+
+  <div id="tab-audit" hidden>
+    <section class="panel">
+      <div class="row">
+        <h2>User &amp; Admin Audit Logs</h2>
+        <button type="button" class="ghost" id="btnAuditRefresh">Refresh</button>
+      </div>
+      <form id="auditFilterForm" class="search">
+        <input id="auditQ" placeholder="Search jeweller / action" />
+        <select id="auditAction" style="border:1px solid var(--line);border-radius:10px;padding:12px 14px;font:inherit;background:#fff">
+          <option value="">All Actions</option>
+          <option value="LOGIN">LOGIN</option>
+          <option value="SIGNUP">SIGNUP</option>
+          <option value="TX_CREATE">TX_CREATE</option>
+          <option value="TX_UPDATE">TX_UPDATE</option>
+          <option value="TX_DELETE">TX_DELETE</option>
+          <option value="PDF_IMPORT">PDF_IMPORT</option>
+          <option value="CUSTOMER_CREATE">CUSTOMER_CREATE</option>
+          <option value="CUSTOMER_UPDATE">CUSTOMER_UPDATE</option>
+          <option value="CUSTOMER_DELETE">CUSTOMER_DELETE</option>
+          <option value="SECURITY_UPDATE">SECURITY_UPDATE</option>
+          <option value="APP_VERSION_UPDATE">APP_VERSION_UPDATE</option>
+        </select>
+        <input id="auditFrom" type="date" />
+        <input id="auditTo" type="date" />
+        <button type="submit">Filter</button>
+      </form>
+      <p id="auditMeta" class="muted" style="margin-bottom:10px"></p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Actor</th>
+              <th>Action</th>
+              <th>Entity</th>
+              <th>Details</th>
+              <th>IP</th>
+            </tr>
+          </thead>
+          <tbody id="auditRows"></tbody>
+        </table>
       </div>
     </section>
   </div>
@@ -381,10 +427,52 @@
         document.getElementById('tab-overview').hidden = activeTab !== 'overview';
         document.getElementById('tab-health').hidden = activeTab !== 'health';
         document.getElementById('tab-database').hidden = activeTab !== 'database';
+        document.getElementById('tab-audit').hidden = activeTab !== 'audit';
         if (activeTab === 'health') loadSystem();
         if (activeTab === 'database') initDbExplorer();
+        if (activeTab === 'audit') loadAuditLogs();
       };
     });
+
+    // --- Audit Logs ---
+    async function loadAuditLogs() {
+      const tbody = document.getElementById('auditRows');
+      tbody.innerHTML = '<tr><td colspan="6">Loading…</td></tr>';
+      const p = new URLSearchParams({ limit: '100' });
+      const q = document.getElementById('auditQ').value.trim();
+      const action = document.getElementById('auditAction').value;
+      const from = document.getElementById('auditFrom').value;
+      const to = document.getElementById('auditTo').value;
+      if (q) p.set('q', q);
+      if (action) p.set('action', action);
+      if (from) p.set('from', from);
+      if (to) p.set('to', to);
+      try {
+        const res = await Admin.api('GET', '/api/admin/audit-logs?' + p.toString());
+        document.getElementById('auditMeta').textContent = `${res.total} total audit event(s)`;
+        if (!res.logs.length) {
+          tbody.innerHTML = '<tr><td colspan="6">No audit logs found.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = res.logs.map((l) => `
+          <tr>
+            <td>${Admin.escape(String(l.created_at || '').replace('T', ' ').slice(0, 19))}</td>
+            <td>${Admin.escape(l.actor_name || '—')} <small>(${Admin.escape(l.actor_type)})</small></td>
+            <td><code>${Admin.escape(l.action)}</code></td>
+            <td>${Admin.escape((l.entity_type || '') + (l.entity_id ? ' #' + l.entity_id : ''))}</td>
+            <td><code>${Admin.escape(l.details ? JSON.stringify(l.details) : '—')}</code></td>
+            <td>${Admin.escape(l.ip_address || '—')}</td>
+          </tr>
+        `).join('');
+      } catch (ex) {
+        tbody.innerHTML = `<tr><td colspan="6" class="error">${Admin.escape(ex.message)}</td></tr>`;
+      }
+    }
+    document.getElementById('auditFilterForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      loadAuditLogs();
+    });
+    document.getElementById('btnAuditRefresh').onclick = loadAuditLogs;
 
     // --- API & System Health ---
     async function loadSystem() {

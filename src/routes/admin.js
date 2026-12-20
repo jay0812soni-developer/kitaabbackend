@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { logAudit } from '../audit.js';
 import {
   hashPasscode,
   requireAdmin,
@@ -258,13 +259,21 @@ adminRouter.get('/jewellers/:id', requireAdmin, async (req, res) => {
       [id]
     );
     const transactions = await query(
-      `SELECT t.id, t.type, t.category, t.date, t.fine, t.weight, t.amount, t.created_at,
+      `SELECT t.id, t.type, t.category, t.date, t.fine, t.weight, t.amount, t.remark, t.created_at,
               c.name AS customer_name
        FROM kitaab.transactions t
        LEFT JOIN kitaab.customers c ON c.id = t.customer_id
        WHERE t.jeweller_id = ?
        ORDER BY t.date DESC, t.id DESC
        LIMIT 200`,
+      [id]
+    );
+    const auditLogs = await query(
+      `SELECT id, actor_type, actor_id, actor_name, action, entity_type, entity_id, details, ip_address, created_at
+       FROM kitaab.audit_logs
+       WHERE actor_type = 'jeweller' AND actor_id = ?
+       ORDER BY created_at DESC, id DESC
+       LIMIT 100`,
       [id]
     );
     const jamaAmt = transactions.filter((t) => t.type === 'jama').reduce((a, t) => a + Number(t.amount || 0), 0);
@@ -277,6 +286,7 @@ adminRouter.get('/jewellers/:id', requireAdmin, async (req, res) => {
       },
       customers,
       transactions,
+      audit_logs: auditLogs,
       nets: {
         amount: jamaAmt - udharAmt,
         customer_count: customers.length,
@@ -301,8 +311,13 @@ const DB_TABLES = {
     redact: new Set(),
   },
   transactions: {
-    columns: ['id', 'jeweller_id', 'customer_id', 'type', 'category', 'date', 'fine', 'weight', 'amount', 'created_at'],
-    searchCols: ['type', 'category', 'date::text'],
+    columns: ['id', 'jeweller_id', 'customer_id', 'type', 'category', 'date', 'fine', 'weight', 'amount', 'remark', 'created_at'],
+    searchCols: ['type', 'category', 'date::text', 'remark'],
+    redact: new Set(),
+  },
+  audit_logs: {
+    columns: ['id', 'actor_type', 'actor_id', 'actor_name', 'action', 'entity_type', 'entity_id', 'details', 'ip_address', 'created_at'],
+    searchCols: ['actor_name', 'action', 'entity_type', 'ip_address'],
     redact: new Set(),
   },
   admins: {
@@ -529,9 +544,71 @@ adminRouter.put('/app-version', requireAdmin, async (req, res) => {
       [latestCode, latestName, minCode, forceUpdate, releaseNotes, playStoreUrl]
     );
     await cacheDel('kitaab:app_version');
+    await logAudit(req, {
+      actorType: 'admin',
+      actorId: req.admin?.sub || null,
+      actorName: req.admin?.name || 'admin',
+      action: 'APP_VERSION_UPDATE',
+      entityType: 'app_config',
+      entityId: 1,
+      details: { latestCode, latestName, minCode, forceUpdate },
+    });
     return res.json({ status: 'success', app_version: rows[0] });
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Failed to update app version' });
+  }
+});
+
+adminRouter.get('/audit-logs', requireAdmin, async (req, res) => {
+  try {
+    const actorId = req.query.actor_id ? Number(req.query.actor_id) : null;
+    const actorType = String(req.query.actor_type || '').trim();
+    const action = String(req.query.action || '').trim();
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const from = req.query.from ? String(req.query.from) : null;
+    const to = req.query.to ? String(req.query.to) : null;
+    const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+    const offset = Math.max(Number(req.query.offset) || 0, 0);
+
+    let where = 'WHERE 1=1';
+    const params = [];
+    if (actorId) {
+      where += ' AND actor_id = ?';
+      params.push(actorId);
+    }
+    if (actorType) {
+      where += ' AND actor_type = ?';
+      params.push(actorType);
+    }
+    if (action) {
+      where += ' AND action = ?';
+      params.push(action);
+    }
+    if (q) {
+      where += ' AND (LOWER(actor_name) LIKE ? OR LOWER(action) LIKE ? OR LOWER(COALESCE(entity_type, \'\')) LIKE ?)';
+      params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+    }
+    if (from) {
+      where += ' AND created_at::date >= ?';
+      params.push(from);
+    }
+    if (to) {
+      where += ' AND created_at::date <= ?';
+      params.push(to);
+    }
+
+    const [cnt] = await query(`SELECT COUNT(*)::int AS c FROM kitaab.audit_logs ${where}`, params);
+    const logs = await query(
+      `SELECT id, actor_type, actor_id, actor_name, action, entity_type, entity_id, details, ip_address, created_at
+       FROM kitaab.audit_logs ${where}
+       ORDER BY created_at DESC, id DESC
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+    return res.json({ status: 'success', total: cnt.c, limit, offset, logs });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to load audit logs' });
   }
 });

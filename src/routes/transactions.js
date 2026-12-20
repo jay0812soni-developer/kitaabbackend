@@ -1,10 +1,19 @@
 import { Router } from 'express';
+import multer from 'multer';
+import { logAudit } from '../audit.js';
 import { requireJeweller } from '../auth.js';
-import { query, queryResult } from '../db.js';
-import { cacheDelPrefix, cacheGet, cacheSet } from '../redis.js';
+import { pool, query, queryResult } from '../db.js';
+import { parseStatementPdf } from '../pdfImport.js';
+import { cacheDel, cacheDelPrefix, cacheGet, cacheSet } from '../redis.js';
+import { importLimiter } from '../security.js';
 
 export const transactionsRouter = Router();
 transactionsRouter.use(requireJeweller);
+
+const uploadPdf = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
 
 async function assertCustomer(jewellerId, customerId) {
   const rows = await query(
@@ -74,6 +83,7 @@ transactionsRouter.post('/', async (req, res) => {
     const fine = Number(req.body.fine || 0);
     const weight = Number(req.body.weight || 0);
     const amount = Number(req.body.amount || 0);
+    const remark = String(req.body.remark || '').trim().slice(0, 240);
     const clientId = req.body.client_id ? String(req.body.client_id).trim().slice(0, 64) : null;
 
     if (!customerId || !['jama', 'udhar'].includes(type) || !['gold', 'silver'].includes(category) || !date) {
@@ -95,11 +105,20 @@ transactionsRouter.post('/', async (req, res) => {
 
     const result = await queryResult(
       `INSERT INTO kitaab.transactions
-       (jeweller_id, customer_id, type, category, date, fine, weight, amount, client_id)
-       VALUES (?,?,?,?,?,?,?,?,?) RETURNING *`,
-      [req.jeweller.sub, customerId, type, category, date, fine, weight, amount, clientId]
+       (jeweller_id, customer_id, type, category, date, fine, weight, amount, remark, client_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING *`,
+      [req.jeweller.sub, customerId, type, category, date, fine, weight, amount, remark, clientId]
     );
     await cacheDelPrefix(`kitaab:tx:${req.jeweller.sub}:`);
+    await logAudit(req, {
+      actorType: 'jeweller',
+      actorId: req.jeweller.sub,
+      actorName: req.jeweller.name,
+      action: 'TX_CREATE',
+      entityType: 'transaction',
+      entityId: result.rows[0].id,
+      details: { customer_id: customerId, type, category, amount, fine, weight, remark },
+    });
     return res.status(201).json({ status: 'success', transaction: result.rows[0] });
   } catch (e) {
     console.error(e);
@@ -163,6 +182,7 @@ transactionsRouter.put('/:id', async (req, res) => {
     const fine = Number(req.body.fine || 0);
     const weight = Number(req.body.weight || 0);
     const amount = Number(req.body.amount || 0);
+    const remark = req.body.remark !== undefined ? String(req.body.remark || '').trim().slice(0, 240) : null;
 
     if (
       !id ||
@@ -175,15 +195,25 @@ transactionsRouter.put('/:id', async (req, res) => {
 
     const rows = await query(
       `UPDATE kitaab.transactions
-       SET type = ?, category = ?, date = ?, fine = ?, weight = ?, amount = ?
+       SET type = ?, category = ?, date = ?, fine = ?, weight = ?, amount = ?,
+           remark = COALESCE(?, remark)
        WHERE id = ? AND jeweller_id = ?
        RETURNING *`,
-      [type, category, date, fine, weight, amount, id, req.jeweller.sub]
+      [type, category, date, fine, weight, amount, remark, id, req.jeweller.sub]
     );
     if (!rows.length) {
       return res.status(404).json({ status: 'error', message: 'Not found' });
     }
     await cacheDelPrefix(`kitaab:tx:${req.jeweller.sub}:`);
+    await logAudit(req, {
+      actorType: 'jeweller',
+      actorId: req.jeweller.sub,
+      actorName: req.jeweller.name,
+      action: 'TX_UPDATE',
+      entityType: 'transaction',
+      entityId: id,
+      details: { type, category, amount, fine, weight, remark },
+    });
     return res.json({ status: 'success', transaction: rows[0] });
   } catch (e) {
     console.error(e);
@@ -202,9 +232,117 @@ transactionsRouter.delete('/:id', async (req, res) => {
       return res.status(404).json({ status: 'error', message: 'Not found' });
     }
     await cacheDelPrefix(`kitaab:tx:${req.jeweller.sub}:`);
+    await logAudit(req, {
+      actorType: 'jeweller',
+      actorId: req.jeweller.sub,
+      actorName: req.jeweller.name,
+      action: 'TX_DELETE',
+      entityType: 'transaction',
+      entityId: id,
+    });
     return res.json({ status: 'success' });
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Delete failed' });
+  }
+});
+
+transactionsRouter.post(
+  '/import-pdf/preview',
+  importLimiter,
+  uploadPdf.single('file'),
+  async (req, res) => {
+    try {
+      if (!req.file?.buffer) {
+        return res.status(400).json({ status: 'error', message: 'PDF file is required' });
+      }
+      const existing = await query(
+        'SELECT id, name FROM kitaab.customers WHERE jeweller_id = ?',
+        [req.jeweller.sub]
+      );
+      const result = await parseStatementPdf(req.file.buffer, existing);
+      if (!result.entries.length) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'No valid statement rows found in this PDF. Ensure it has Date, Name, Details, Debit(-), and Credit(+).',
+        });
+      }
+      return res.json({ status: 'success', ...result });
+    } catch (e) {
+      console.error('PDF preview error:', e.message);
+      return res.status(400).json({ status: 'error', message: e.message || 'Failed to parse PDF' });
+    }
+  }
+);
+
+transactionsRouter.post('/import-pdf/confirm', importLimiter, async (req, res) => {
+  const entries = Array.isArray(req.body.entries) ? req.body.entries : [];
+  if (!entries.length || entries.length > 1000) {
+    return res.status(400).json({ status: 'error', message: 'Provide between 1 and 1000 entries to import' });
+  }
+  const client = await pool.connect();
+  try {
+    const jewellerId = req.jeweller.sub;
+    await client.query('BEGIN');
+    const custRows = await client.query(
+      'SELECT id, name FROM kitaab.customers WHERE jeweller_id = $1',
+      [jewellerId]
+    );
+    const custMap = new Map(custRows.rows.map((c) => [c.name.trim().toLowerCase(), c.id]));
+
+    let imported = 0;
+    let createdCustomers = 0;
+    for (const raw of entries) {
+      const custName = String(raw.customer_name || '').trim().slice(0, 120);
+      const type = raw.type === 'jama' ? 'jama' : 'udhar';
+      const category = raw.category === 'silver' ? 'silver' : 'gold';
+      const date = String(raw.date || '').slice(0, 10);
+      const fine = Number(raw.fine || 0);
+      const weight = Number(raw.weight || 0);
+      const amount = Number(raw.amount || 0);
+      const remark = String(raw.remark || '').trim().slice(0, 240);
+      if (!custName || !date || (fine <= 0 && weight <= 0 && amount <= 0)) continue;
+
+      let customerId = custMap.get(custName.toLowerCase());
+      if (!customerId) {
+        const insCust = await client.query(
+          'INSERT INTO kitaab.customers (jeweller_id, name) VALUES ($1, $2) RETURNING id',
+          [jewellerId, custName]
+        );
+        customerId = insCust.rows[0].id;
+        custMap.set(custName.toLowerCase(), customerId);
+        createdCustomers++;
+      }
+
+      await client.query(
+        `INSERT INTO kitaab.transactions
+           (jeweller_id, customer_id, type, category, date, fine, weight, amount, remark)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [jewellerId, customerId, type, category, date, fine, weight, amount, remark]
+      );
+      imported++;
+    }
+    await client.query('COMMIT');
+    await cacheDel(`kitaab:cust:${jewellerId}`);
+    await cacheDelPrefix(`kitaab:tx:${jewellerId}:`);
+    await logAudit(req, {
+      actorType: 'jeweller',
+      actorId: jewellerId,
+      actorName: req.jeweller.name,
+      action: 'PDF_IMPORT',
+      entityType: 'transaction',
+      details: { imported, created_customers: createdCustomers },
+    });
+    return res.status(201).json({ status: 'success', imported, created_customers: createdCustomers });
+  } catch (e) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      /* ignore */
+    }
+    console.error('PDF confirm error:', e);
+    return res.status(500).json({ status: 'error', message: 'Failed to import entries' });
+  } finally {
+    client.release();
   }
 });

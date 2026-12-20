@@ -59,6 +59,32 @@ export async function ensureSchemaExtras() {
       VALUES (1, 10006, '1.1.3', 10004, FALSE, 'Offline-first ledger, improved View Ledger, biometric lock, and stability fixes.')
       ON CONFLICT (id) DO NOTHING
     `);
+    await client.query(`
+      ALTER TABLE kitaab.transactions
+      ADD COLUMN IF NOT EXISTS remark TEXT NOT NULL DEFAULT ''
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.audit_logs (
+        id BIGSERIAL PRIMARY KEY,
+        actor_type VARCHAR(20) NOT NULL,
+        actor_id BIGINT,
+        actor_name VARCHAR(255) NOT NULL DEFAULT '',
+        action VARCHAR(64) NOT NULL,
+        entity_type VARCHAR(64),
+        entity_id BIGINT,
+        details JSONB,
+        ip_address VARCHAR(64),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_time
+      ON kitaab.audit_logs (actor_id, created_at DESC)
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_audit_logs_action_time
+      ON kitaab.audit_logs (action, created_at DESC)
+    `);
   } catch (e) {
     // TiDB / older PG may not support IF NOT EXISTS on ADD COLUMN
     try {

@@ -57,6 +57,16 @@ export const adminLimiter = rateLimit({
   message: { status: 'error', message: 'Too many admin requests. Try again later.' },
 });
 
+export const importLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  passOnStoreError: true,
+  store: makeStore('import'),
+  message: { status: 'error', message: 'Too many PDF imports. Please wait a few minutes.' },
+});
+
 export function safeError(res, status, publicMessage, err) {
   if (err) console.error(publicMessage, err.message || err);
   return res.status(status).json({ status: 'error', message: publicMessage });
