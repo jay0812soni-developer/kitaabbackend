@@ -13,8 +13,18 @@ transactionsRouter.use(requireJeweller);
 
 const uploadPdf = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: 20 * 1024 * 1024, files: 1 },
 });
+
+function handlePdfUpload(req, res, next) {
+  uploadPdf.single('file')(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({ status: 'error', message: 'PDF file is too large (max 20 MB).' });
+    }
+    return res.status(400).json({ status: 'error', message: err.message || 'Invalid PDF upload.' });
+  });
+}
 
 async function assertCustomer(jewellerId, customerId) {
   const rows = await query(
@@ -290,7 +300,7 @@ transactionsRouter.delete('/:id', async (req, res) => {
 transactionsRouter.post(
   '/import-pdf/preview',
   importLimiter,
-  uploadPdf.single('file'),
+  handlePdfUpload,
   async (req, res) => {
     try {
       if (!req.file?.buffer) {

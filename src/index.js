@@ -137,6 +137,16 @@ app.use((err, _req, res, _next) => {
   if (String(err.message || '').includes('CORS')) {
     return res.status(403).json({ status: 'error', message: 'Forbidden' });
   }
+  if (err.name === 'MulterError') {
+    const msg =
+      err.code === 'LIMIT_FILE_SIZE'
+        ? 'Uploaded file is too large (max 20 MB).'
+        : err.message || 'Invalid file upload.';
+    return res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ status: 'error', message: msg });
+  }
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ status: 'error', message: 'Request payload is too large.' });
+  }
   res.status(500).json({ status: 'error', message: 'Server error' });
 });
 
