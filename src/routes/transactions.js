@@ -37,10 +37,17 @@ function sumNet(rows) {
 
 transactionsRouter.get('/khatabook', async (req, res) => {
   try {
-    const category = req.query.category ? String(req.query.category) : null;
-    const from = req.query.from || null;
-    const to = req.query.to || null;
-    const cacheKey = `kitaab:tx:${req.jeweller.sub}:kb:${category || 'all'}:${from || ''}:${to || ''}`;
+    const category = req.query.category ? String(req.query.category).trim().toLowerCase() : null;
+    const type = req.query.type ? String(req.query.type).trim().toLowerCase() : null;
+    const customerId = req.query.customer_id ? Number(req.query.customer_id) : null;
+    const from = req.query.from ? String(req.query.from).slice(0, 10) : null;
+    const to = req.query.to ? String(req.query.to).slice(0, 10) : null;
+    const q = req.query.q ? String(req.query.q).trim().toLowerCase().slice(0, 100) : null;
+    const minAmt = req.query.min_amount !== undefined && req.query.min_amount !== '' ? Number(req.query.min_amount) : null;
+    const maxAmt = req.query.max_amount !== undefined && req.query.max_amount !== '' ? Number(req.query.max_amount) : null;
+    const sort = String(req.query.sort || 'date_desc');
+
+    const cacheKey = `kitaab:tx:${req.jeweller.sub}:kb:${category || ''}:${type || ''}:${customerId || ''}:${from || ''}:${to || ''}:${q || ''}:${minAmt ?? ''}:${maxAmt ?? ''}:${sort}`;
     const cached = await cacheGet(cacheKey);
     if (cached) {
       return res.json({ ...cached, cached: true });
@@ -55,11 +62,43 @@ transactionsRouter.get('/khatabook', async (req, res) => {
       sql += ' AND t.category = ?';
       params.push(category);
     }
-    if (from && to) {
-      sql += ' AND t.date BETWEEN ? AND ?';
-      params.push(from, to);
+    if (type && ['jama', 'udhar'].includes(type)) {
+      sql += ' AND t.type = ?';
+      params.push(type);
     }
-    sql += ' ORDER BY t.date DESC, t.id DESC';
+    if (customerId && Number.isInteger(customerId) && customerId > 0) {
+      sql += ' AND t.customer_id = ?';
+      params.push(customerId);
+    }
+    if (from) {
+      sql += ' AND t.date >= ?';
+      params.push(from);
+    }
+    if (to) {
+      sql += ' AND t.date <= ?';
+      params.push(to);
+    }
+    if (q) {
+      sql += " AND (LOWER(COALESCE(c.name, '')) LIKE ? OR LOWER(COALESCE(t.remark, '')) LIKE ?)";
+      params.push(`%${q}%`, `%${q}%`);
+    }
+    if (minAmt !== null && Number.isFinite(minAmt)) {
+      sql += ' AND t.amount >= ?';
+      params.push(minAmt);
+    }
+    if (maxAmt !== null && Number.isFinite(maxAmt)) {
+      sql += ' AND t.amount <= ?';
+      params.push(maxAmt);
+    }
+    const orderSql =
+      sort === 'date_asc'
+        ? 'ORDER BY t.date ASC, t.id ASC'
+        : sort === 'amount_desc'
+          ? 'ORDER BY t.amount DESC, t.date DESC'
+          : sort === 'amount_asc'
+            ? 'ORDER BY t.amount ASC, t.date DESC'
+            : 'ORDER BY t.date DESC, t.id DESC';
+    sql += ` ${orderSql}`;
     const rows = await query(sql, params);
     const payload = {
       status: 'success',
