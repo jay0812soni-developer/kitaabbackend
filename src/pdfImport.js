@@ -1,7 +1,25 @@
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
-const pdfParse = require('pdf-parse');
+const pdfMod = require('pdf-parse');
+
+async function extractPdfText(buffer) {
+  if (typeof pdfMod?.PDFParse === 'function') {
+    const parser = new pdfMod.PDFParse({ data: buffer });
+    try {
+      const res = await parser.getText();
+      return String(res?.text || '');
+    } finally {
+      await parser.destroy().catch(() => {});
+    }
+  }
+  const fn = typeof pdfMod === 'function' ? pdfMod : pdfMod?.default;
+  if (typeof fn === 'function') {
+    const res = await fn(buffer, { max: 50 });
+    return String(res?.text || '');
+  }
+  throw new Error('PDF parser unavailable');
+}
 
 const MONTHS = {
   jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
@@ -54,8 +72,7 @@ function parseNum(token) {
  */
 export async function parseStatementPdf(buffer, existingCustomers = []) {
   validatePdfBuffer(buffer);
-  const parsed = await pdfParse(buffer, { max: 50 });
-  const text = String(parsed.text || '');
+  const text = await extractPdfText(buffer);
   const lines = text
     .split(/\r?\n/)
     .map((l) => l.replace(/\s+/g, ' ').trim())
