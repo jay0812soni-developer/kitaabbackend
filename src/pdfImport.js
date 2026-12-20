@@ -25,7 +25,6 @@ export function validatePdfBuffer(buf) {
 }
 
 function detectHeaderYear(text) {
-  // e.g. "(01 Aug 2023 - 31 Aug 2023)" or "31 Aug'23"
   const full = text.match(/\(\s*\d{1,2}\s+[A-Za-z]{3}\s+(\d{4})\s*-/);
   if (full) return full[1];
   const any4 = text.match(/\b(20\d{2})\b/);
@@ -37,22 +36,18 @@ function detectHeaderYear(text) {
 
 function normalizeDate(raw, defaultYear) {
   const s = String(raw || '').replace(/\s+/g, ' ').trim();
-  // 09 Dec 2026
   let m = s.match(/^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})$/);
   if (m) {
     const mon = MONTHS[m[2].toLowerCase()];
     if (mon) return `${m[3]}-${mon}-${m[1].padStart(2, '0')}`;
   }
-  // 01 Aug (yearless -> use statement header year)
   m = s.match(/^(\d{1,2})\s+([A-Za-z]{3})$/);
   if (m) {
     const mon = MONTHS[m[2].toLowerCase()];
     if (mon) return `${defaultYear}-${mon}-${m[1].padStart(2, '0')}`;
   }
-  // 2026-12-09
   m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-  // 09/12/2026 or 09-12-2026
   m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
   return null;
@@ -60,67 +55,142 @@ function normalizeDate(raw, defaultYear) {
 
 function parseNum(token) {
   const clean = String(token || '').replace(/,/g, '').replace(/₹/g, '').trim();
-  if (!clean) return 0;
+  if (!clean || !/^\d+(\.\d+)?$/.test(clean)) return 0;
   const n = Number(clean);
   return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
-function cleanCell(s) {
-  return String(s || '').replace(/\s+/g, ' ').trim();
-}
+function groupLinesByY(items) {
+  const rows = [];
+  const sorted = [...items]
+    .filter((it) => it && typeof it.str === 'string' && it.str.trim() !== '')
+    .sort((a, b) => {
+      const dy = (b.transform?.[5] || 0) - (a.transform?.[5] || 0);
+      if (Math.abs(dy) > 3.5) return dy;
+      return (a.transform?.[4] || 0) - (b.transform?.[4] || 0);
+    });
 
-function parseFromTables(tableResult, defaultYear, existingSet) {
-  const entries = [];
-  const pages = tableResult?.pages || [];
-  for (const page of pages) {
-    for (const table of page.tables || []) {
-      for (const row of table) {
-        if (entries.length >= MAX_IMPORT_ROWS) break;
-        if (!Array.isArray(row) || row.length < 4) continue;
-
-        const c0 = cleanCell(row[0]);
-        if (!c0 || /^(date|grand\s+total|total)/i.test(c0)) continue;
-
-        const dateIso = normalizeDate(c0, defaultYear);
-        if (!dateIso) continue;
-
-        let customerName = '';
-        let remark = '';
-        let debit = 0;
-        let credit = 0;
-
-        if (row.length >= 5) {
-          customerName = cleanCell(row[1]);
-          remark = cleanCell(row[2]);
-          debit = parseNum(row[3]);
-          credit = parseNum(row[4]);
-        } else {
-          customerName = cleanCell(row[1]);
-          debit = parseNum(row[2]);
-          credit = parseNum(row[3]);
-        }
-
-        if (debit === 0 && credit === 0) continue;
-        if (remark === '-' || remark === '—') remark = '';
-        if (!customerName) customerName = 'Unknown';
-
-        const type = credit > 0 ? 'jama' : 'udhar';
-        const amount = credit > 0 ? credit : debit;
-
-        entries.push({
-          date: dateIso,
-          customer_name: customerName.slice(0, 120),
-          remark: remark.slice(0, 240),
-          type,
-          category: 'gold',
-          fine: 0,
-          weight: 0,
-          amount,
-          is_new_customer: !existingSet.has(customerName.toLowerCase()),
-        });
-      }
+  for (const it of sorted) {
+    const x = it.transform?.[4] || 0;
+    const y = it.transform?.[5] || 0;
+    const w = it.width || it.str.length * 4;
+    const last = rows[rows.length - 1];
+    if (last && Math.abs(last.y - y) <= 3.5) {
+      last.items.push({ str: it.str.trim(), x, cx: x + w / 2, y });
+    } else {
+      rows.push({ y, items: [{ str: it.str.trim(), x, cx: x + w / 2, y }] });
     }
   }
+  for (const r of rows) {
+    r.items.sort((a, b) => a.x - b.x);
+  }
+  return rows;
+}
+
+async function parseWithCoordinates(doc, defaultYear, existingSet) {
+  const entries = [];
+  let colBounds = null; // { nameX, detailsX, debitX, creditX, splitDC }
+
+  for (let p = 1; p <= doc.numPages; p++) {
+    if (entries.length >= MAX_IMPORT_ROWS) break;
+    const page = await doc.getPage(p);
+    const content = await page.getTextContent();
+    const rows = groupLinesByY(content.items || []);
+
+    for (const r of rows) {
+      if (entries.length >= MAX_IMPORT_ROWS) break;
+      const lineText = r.items.map((i) => i.str).join(' ');
+
+      // Detect table header row to calibrate column X-coordinates
+      if (/date/i.test(lineText) && /debit/i.test(lineText) && /credit/i.test(lineText)) {
+        const findCol = (re) => r.items.find((i) => re.test(i.str));
+        const hName = findCol(/^name$/i);
+        const hDet = findCol(/^(details|remark)/i);
+        const hDeb = findCol(/^debit/i);
+        const hCred = findCol(/^credit/i);
+        if (hDeb && hCred) {
+          colBounds = {
+            nameX: hName ? hName.x - 10 : 80,
+            detailsX: hDet ? hDet.x - 10 : (hName ? hName.x + 80 : 180),
+            debitX: hDeb.x - 35,
+            splitDC: (hDeb.cx + hCred.cx) / 2,
+          };
+        }
+        continue;
+      }
+
+      if (!colBounds) continue;
+      if (/^(grand\s+total|total\s+(debit|credit)|report\s+generated|start\s+using|page\s+\d+)/i.test(lineText)) {
+        continue;
+      }
+
+      const dateItems = r.items.filter((i) => i.x < colBounds.nameX);
+      const dateStr = dateItems.map((i) => i.str).join(' ').trim();
+      const dateIso = dateStr ? normalizeDate(dateStr, defaultYear) : null;
+
+      if (!dateIso) {
+        // Check if wrapped continuation line for previous row's Details/Remark
+        if (entries.length > 0 && !dateStr) {
+          const contText = r.items
+            .filter((i) => i.x >= colBounds.detailsX && i.x < colBounds.debitX)
+            .map((i) => i.str)
+            .join(' ')
+            .trim();
+          if (contText && !/^(help:|t&c|install)/i.test(contText)) {
+            const prev = entries[entries.length - 1];
+            prev.remark = `${prev.remark} ${contText}`.trim().slice(0, 240);
+          }
+        }
+        continue;
+      }
+
+      const nameText = r.items
+        .filter((i) => i.x >= colBounds.nameX && i.x < colBounds.detailsX)
+        .map((i) => i.str)
+        .join(' ')
+        .trim();
+
+      const detailsText = r.items
+        .filter((i) => i.x >= colBounds.detailsX && i.x < colBounds.debitX)
+        .map((i) => i.str)
+        .join(' ')
+        .trim();
+
+      let debit = 0;
+      let credit = 0;
+      for (const it of r.items) {
+        if (it.x >= colBounds.debitX) {
+          const val = parseNum(it.str);
+          if (val > 0) {
+            if (it.cx < colBounds.splitDC) debit = val;
+            else credit = val;
+          }
+        }
+      }
+
+      if (debit === 0 && credit === 0) continue;
+
+      const type = credit > 0 ? 'jama' : 'udhar';
+      const amount = credit > 0 ? credit : debit;
+      const customerName = (nameText || 'Unknown').slice(0, 120);
+      let remark = detailsText;
+      if (remark === '-' || remark === '—') remark = '';
+
+      entries.push({
+        date: dateIso,
+        customer_name: customerName,
+        remark: remark.slice(0, 240),
+        type,
+        category: 'gold',
+        fine: 0,
+        weight: 0,
+        amount,
+        is_new_customer: !existingSet.has(customerName.toLowerCase()),
+      });
+    }
+    page.cleanup?.();
+  }
+
   return entries;
 }
 
@@ -155,22 +225,12 @@ function parseFromText(text, defaultYear, existingCustomers, existingSet) {
     if (!dateIso) continue;
 
     const rest = dateMatch[2].trim();
-    let middle = '';
-    let debit = 0;
-    let credit = 0;
-
     const twoNums = rest.match(/^(.*?)\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)$/);
-    if (twoNums) {
-      middle = twoNums[1].trim();
-      debit = parseNum(twoNums[2]);
-      credit = parseNum(twoNums[3]);
-    } else {
-      const oneNum = rest.match(/^(.*?)\s+([\d,]+(?:\.\d+)?)$/);
-      if (!oneNum) continue;
-      middle = oneNum[1].trim();
-      debit = parseNum(oneNum[2]);
-    }
+    if (!twoNums) continue;
 
+    const middle = twoNums[1].trim();
+    const debit = parseNum(twoNums[2]);
+    const credit = parseNum(twoNums[3]);
     if (debit === 0 && credit === 0) continue;
 
     const type = credit > 0 ? 'jama' : 'udhar';
@@ -222,13 +282,19 @@ export async function parseStatementPdf(buffer, existingCustomers = []) {
   const existingSet = new Set(existingCustomers.map((c) => c.name.trim().toLowerCase()));
 
   let text = '';
-  let tableResult = null;
+  let entries = [];
+
   if (typeof pdfMod?.PDFParse === 'function') {
     const parser = new pdfMod.PDFParse({ data: buffer });
     try {
       const tRes = await parser.getText();
       text = String(tRes?.text || '');
-      tableResult = await parser.getTable().catch(() => null);
+      const defaultYear = detectHeaderYear(text);
+      const doc = await parser.load();
+      entries = await parseWithCoordinates(doc, defaultYear, existingSet);
+      if (!entries.length) {
+        entries = parseFromText(text, defaultYear, existingCustomers, existingSet);
+      }
     } finally {
       await parser.destroy().catch(() => {});
     }
@@ -237,11 +303,7 @@ export async function parseStatementPdf(buffer, existingCustomers = []) {
     if (typeof fn !== 'function') throw new Error('PDF parser unavailable');
     const res = await fn(buffer, { max: 50 });
     text = String(res?.text || '');
-  }
-
-  const defaultYear = detectHeaderYear(text);
-  let entries = parseFromTables(tableResult, defaultYear, existingSet);
-  if (!entries.length) {
+    const defaultYear = detectHeaderYear(text);
     entries = parseFromText(text, defaultYear, existingCustomers, existingSet);
   }
 
