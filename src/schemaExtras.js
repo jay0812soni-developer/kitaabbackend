@@ -85,6 +85,21 @@ export async function ensureSchemaExtras() {
       CREATE INDEX IF NOT EXISTS idx_audit_logs_action_time
       ON kitaab.audit_logs (action, created_at DESC)
     `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.notifications (
+        id BIGSERIAL PRIMARY KEY,
+        jeweller_id BIGINT DEFAULT NULL,
+        title VARCHAR(180) NOT NULL,
+        body TEXT NOT NULL,
+        kind VARCHAR(40) NOT NULL DEFAULT 'info',
+        is_read BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_notifications_jeweller
+      ON kitaab.notifications (jeweller_id, created_at DESC)
+    `);
   } catch (e) {
     // TiDB / older PG may not support IF NOT EXISTS on ADD COLUMN
     try {

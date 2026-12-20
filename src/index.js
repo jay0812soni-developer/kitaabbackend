@@ -11,6 +11,7 @@ import { signupQueue } from './queue.js';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/admin.js';
 import { customersRouter } from './routes/customers.js';
+import { notificationsRouter } from './routes/notifications.js';
 import { transactionsRouter } from './routes/transactions.js';
 import { apiLimiter, authLimiter, adminLimiter, securityHeaders } from './security.js';
 
@@ -129,6 +130,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/admin', adminLimiter, adminRouter);
 app.use('/api/customers', customersRouter);
 app.use('/api/transactions', transactionsRouter);
+app.use('/api/notifications', notificationsRouter);
 
 app.use((err, _req, res, _next) => {
   console.error(err.message || err);

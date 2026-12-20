@@ -3,6 +3,7 @@ import multer from 'multer';
 import { logAudit } from '../audit.js';
 import { requireJeweller } from '../auth.js';
 import { pool, query, queryResult } from '../db.js';
+import { createJob, updateJob } from '../jobs.js';
 import { parseStatementPdf } from '../pdfImport.js';
 import { cacheDel, cacheDelPrefix, cacheGet, cacheSet } from '../redis.js';
 import { importLimiter } from '../security.js';
@@ -267,7 +268,29 @@ transactionsRouter.post(
           message: 'No valid statement rows found in this PDF. Ensure it has Date, Name, Details, Debit(-), and Credit(+).',
         });
       }
-      return res.json({ status: 'success', ...result });
+      // Mark duplicates against existing transactions in DB
+      const existingTx = await query(
+        `SELECT t.date::text AS date, LOWER(c.name) AS cname, t.type, t.amount, COALESCE(t.remark, '') AS remark
+         FROM kitaab.transactions t
+         JOIN kitaab.customers c ON c.id = t.customer_id
+         WHERE t.jeweller_id = ?`,
+        [req.jeweller.sub]
+      );
+      const seen = new Set(
+        existingTx.map((x) => `${String(x.date).slice(0, 10)}|${x.cname}|${x.type}|${Number(x.amount)}|${x.remark}`)
+      );
+      let dupCount = 0;
+      const entries = result.entries.map((e) => {
+        const key = `${e.date}|${e.customer_name.toLowerCase()}|${e.type}|${Number(e.amount)}|${e.remark}`;
+        const isDup = seen.has(key);
+        if (isDup) dupCount++;
+        return { ...e, is_duplicate: isDup };
+      });
+      return res.json({
+        status: 'success',
+        entries,
+        summary: { ...result.summary, duplicate_count: dupCount },
+      });
     } catch (e) {
       console.error('PDF preview error:', e.message);
       return res.status(400).json({ status: 'error', message: e.message || 'Failed to parse PDF' });
@@ -275,14 +298,10 @@ transactionsRouter.post(
   }
 );
 
-transactionsRouter.post('/import-pdf/confirm', importLimiter, async (req, res) => {
-  const entries = Array.isArray(req.body.entries) ? req.body.entries : [];
-  if (!entries.length || entries.length > 1000) {
-    return res.status(400).json({ status: 'error', message: 'Provide between 1 and 1000 entries to import' });
-  }
+async function runPdfImportBatch(req, jewellerId, jewellerName, entries, jobId = null) {
   const client = await pool.connect();
   try {
-    const jewellerId = req.jeweller.sub;
+    if (jobId) await updateJob(jobId, { status: 'processing', progress: 15, message: 'Matching customers…' });
     await client.query('BEGIN');
     const custRows = await client.query(
       'SELECT id, name FROM kitaab.customers WHERE jeweller_id = $1',
@@ -291,8 +310,12 @@ transactionsRouter.post('/import-pdf/confirm', importLimiter, async (req, res) =
     const custMap = new Map(custRows.rows.map((c) => [c.name.trim().toLowerCase(), c.id]));
 
     let imported = 0;
+    let skippedDuplicates = 0;
     let createdCustomers = 0;
-    for (const raw of entries) {
+    const total = entries.length;
+
+    for (let i = 0; i < total; i++) {
+      const raw = entries[i];
       const custName = String(raw.customer_name || '').trim().slice(0, 120);
       const type = raw.type === 'jama' ? 'jama' : 'udhar';
       const category = raw.category === 'silver' ? 'silver' : 'gold';
@@ -314,35 +337,99 @@ transactionsRouter.post('/import-pdf/confirm', importLimiter, async (req, res) =
         createdCustomers++;
       }
 
-      await client.query(
-        `INSERT INTO kitaab.transactions
-           (jeweller_id, customer_id, type, category, date, fine, weight, amount, remark)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [jewellerId, customerId, type, category, date, fine, weight, amount, remark]
+      // Deduplication check
+      const dup = await client.query(
+        `SELECT id FROM kitaab.transactions
+         WHERE jeweller_id = $1 AND customer_id = $2 AND date = $3 AND type = $4 AND amount = $5 AND COALESCE(remark, '') = $6
+         LIMIT 1`,
+        [jewellerId, customerId, date, type, amount, remark]
       );
-      imported++;
+      if (dup.rows.length) {
+        skippedDuplicates++;
+      } else {
+        await client.query(
+          `INSERT INTO kitaab.transactions
+             (jeweller_id, customer_id, type, category, date, fine, weight, amount, remark)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          [jewellerId, customerId, type, category, date, fine, weight, amount, remark]
+        );
+        imported++;
+      }
+
+      if (jobId && (i % 10 === 0 || i === total - 1)) {
+        const pct = Math.min(95, 20 + Math.round(((i + 1) / total) * 75));
+        await updateJob(jobId, { progress: pct, message: `Imported ${i + 1} of ${total} rows…` });
+      }
     }
+
     await client.query('COMMIT');
     await cacheDel(`kitaab:cust:${jewellerId}`);
     await cacheDelPrefix(`kitaab:tx:${jewellerId}:`);
     await logAudit(req, {
       actorType: 'jeweller',
       actorId: jewellerId,
-      actorName: req.jeweller.name,
+      actorName: jewellerName,
       action: 'PDF_IMPORT',
       entityType: 'transaction',
-      details: { imported, created_customers: createdCustomers },
+      details: { imported, skipped_duplicates: skippedDuplicates, created_customers: createdCustomers },
     });
-    return res.status(201).json({ status: 'success', imported, created_customers: createdCustomers });
+    await query(
+      `INSERT INTO kitaab.notifications (jeweller_id, title, body, kind)
+       VALUES (?, ?, ?, 'import')`,
+      [
+        jewellerId,
+        'PDF Import Complete',
+        `Imported ${imported} entries (${skippedDuplicates} duplicate(s) skipped, ${createdCustomers} new customer(s)).`,
+      ]
+    );
+    const result = { imported, skipped_duplicates: skippedDuplicates, created_customers: createdCustomers };
+    if (jobId) {
+      await updateJob(jobId, {
+        status: 'completed',
+        progress: 100,
+        message: 'Import finished!',
+        result,
+      });
+    }
+    return result;
   } catch (e) {
     try {
       await client.query('ROLLBACK');
     } catch {
       /* ignore */
     }
-    console.error('PDF confirm error:', e);
-    return res.status(500).json({ status: 'error', message: 'Failed to import entries' });
+    if (jobId) {
+      await updateJob(jobId, { status: 'failed', error: e.message || 'Import failed', message: 'Import failed' });
+    }
+    throw e;
   } finally {
     client.release();
+  }
+}
+
+transactionsRouter.post('/import-pdf/confirm', importLimiter, async (req, res) => {
+  const entries = Array.isArray(req.body.entries) ? req.body.entries : [];
+  if (!entries.length || entries.length > 1000) {
+    return res.status(400).json({ status: 'error', message: 'Provide between 1 and 1000 entries to import' });
+  }
+  const jewellerId = req.jeweller.sub;
+  const jewellerName = req.jeweller.name;
+
+  if (req.body.async === true) {
+    const job = await createJob(jewellerId, 'pdf_import', `Queued ${entries.length} entries…`);
+    setImmediate(() => {
+      runPdfImportBatch(req, jewellerId, jewellerName, entries, job.id).catch((err) =>
+        console.error('Async PDF import error:', err.message)
+      );
+    });
+    return res.status(202).json({ status: 'accepted', job_id: job.id, job });
+  }
+
+  try {
+    const result = await runPdfImportBatch(req, jewellerId, jewellerName, entries, null);
+    return res.status(201).json({ status: 'success', ...result });
+  } catch (e) {
+    console.error('PDF confirm error:', e);
+    return res.status(500).json({ status: 'error', message: 'Failed to import entries' });
   }
 });

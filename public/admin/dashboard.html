@@ -87,7 +87,10 @@
     <section class="panel">
       <div class="row">
         <h2>Live API &amp; Database Diagnostics</h2>
-        <button type="button" class="ghost" id="btnRunCheck">Run API &amp; DB Check</button>
+        <div class="row-actions">
+          <button type="button" class="ghost" id="btnClearCache">Clear Redis Cache</button>
+          <button type="button" class="ghost" id="btnRunCheck">Run API &amp; DB Check</button>
+        </div>
       </div>
       <p class="muted" id="sysMeta">Click "Run API &amp; DB Check" to probe PostgreSQL, tables, and config.</p>
       <div class="table-wrap">
@@ -139,6 +142,18 @@
         <button type="submit" style="width:auto">Save Version</button>
       </form>
       <p id="avMsg" class="muted" style="margin-top:8px"></p>
+    </section>
+
+    <section class="panel">
+      <h2>Send Custom Push Notification</h2>
+      <p class="muted">Broadcast an announcement or reminder to all jewellers or a specific jeweller ID.</p>
+      <form id="pushForm" class="search">
+        <input id="pushTitle" placeholder="Notification title" required />
+        <input id="pushBody" placeholder="Message body" required style="flex:2" />
+        <input id="pushJid" type="number" placeholder="Jeweller ID (blank = All)" style="max-width:190px" />
+        <button type="submit" style="width:auto">Send Push</button>
+      </form>
+      <p id="pushMsg" class="muted" style="margin-top:8px"></p>
     </section>
   </div>
 
@@ -552,6 +567,33 @@
       }
     }
     document.getElementById('btnRunCheck').onclick = runApiCheck;
+    document.getElementById('btnClearCache').onclick = async () => {
+      const meta = document.getElementById('sysMeta');
+      try {
+        await Admin.api('POST', '/api/admin/system/clear-cache');
+        meta.textContent = 'Redis cache cleared successfully.';
+      } catch (ex) {
+        meta.textContent = ex.message;
+      }
+    };
+    document.getElementById('pushForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('pushMsg');
+      msg.textContent = 'Sending…';
+      try {
+        const jid = document.getElementById('pushJid').value.trim();
+        await Admin.api('POST', '/api/admin/notifications', {
+          title: document.getElementById('pushTitle').value.trim(),
+          body: document.getElementById('pushBody').value.trim(),
+          jeweller_id: jid ? Number(jid) : null,
+        });
+        document.getElementById('pushTitle').value = '';
+        document.getElementById('pushBody').value = '';
+        msg.textContent = 'Push notification queued for delivery!';
+      } catch (ex) {
+        msg.textContent = ex.message;
+      }
+    });
 
     // --- Database Explorer ---
     let dbState = { tables: [], current: 'jewellers', offset: 0, limit: 25, total: 0 };

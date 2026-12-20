@@ -8,7 +8,7 @@ import {
 } from '../auth.js';
 import { config } from '../config.js';
 import { pool, query, queryResult } from '../db.js';
-import { cacheDel } from '../redis.js';
+import { cacheDel, cacheDelPrefix, redisPing } from '../redis.js';
 
 export const adminRouter = Router();
 
@@ -610,5 +610,68 @@ adminRouter.get('/audit-logs', requireAdmin, async (req, res) => {
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Failed to load audit logs' });
+  }
+});
+
+adminRouter.post('/system/clear-cache', requireAdmin, async (req, res) => {
+  try {
+    await cacheDelPrefix('kitaab:');
+    const redis = await redisPing();
+    await logAudit(req, {
+      actorType: 'admin',
+      actorId: req.admin?.sub || null,
+      actorName: req.admin?.name || 'admin',
+      action: 'CACHE_CLEAR',
+      entityType: 'redis',
+    });
+    return res.json({ status: 'success', redis });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to clear cache' });
+  }
+});
+
+adminRouter.get('/notifications', requireAdmin, async (_req, res) => {
+  try {
+    const rows = await query(
+      `SELECT n.id, n.jeweller_id, j.name AS jeweller_name, n.title, n.body, n.kind, n.created_at
+       FROM kitaab.notifications n
+       LEFT JOIN kitaab.jewellers j ON j.id = n.jeweller_id
+       ORDER BY n.created_at DESC, n.id DESC
+       LIMIT 50`
+    );
+    return res.json({ status: 'success', notifications: rows });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to load notifications' });
+  }
+});
+
+adminRouter.post('/notifications', requireAdmin, async (req, res) => {
+  try {
+    const title = String(req.body.title || '').trim().slice(0, 180);
+    const body = String(req.body.body || '').trim().slice(0, 1000);
+    const jewellerId = req.body.jeweller_id ? Number(req.body.jeweller_id) : null;
+    if (!title || !body) {
+      return res.status(400).json({ status: 'error', message: 'Title and message body required' });
+    }
+    const rows = await query(
+      `INSERT INTO kitaab.notifications (jeweller_id, title, body, kind)
+       VALUES (?, ?, ?, 'admin') RETURNING *`,
+      [jewellerId, title, body]
+    );
+    await logAudit(req, {
+      actorType: 'admin',
+      actorId: req.admin?.sub || null,
+      actorName: req.admin?.name || 'admin',
+      action: 'ADMIN_PUSH_NOTIFICATION',
+      entityType: 'notification',
+      entityId: rows[0].id,
+      details: { jeweller_id: jewellerId, title },
+    });
+    return res.status(201).json({ status: 'success', notification: rows[0] });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to send notification' });
   }
 });
