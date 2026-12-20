@@ -362,11 +362,10 @@ async function runPdfImportBatch(req, jewellerId, jewellerName, entries, jobId =
     );
     const custMap = new Map(custRows.rows.map((c) => [c.name.trim().toLowerCase(), c.id]));
 
-    let imported = 0;
-    let skippedDuplicates = 0;
-    let createdCustomers = 0;
     const total = entries.length;
-
+    // 1. Normalize and deduplicate incoming rows in memory
+    const normalized = [];
+    const missingNames = new Map();
     for (let i = 0; i < total; i++) {
       const raw = entries[i];
       const custName = String(raw.customer_name || '').trim().slice(0, 120);
@@ -378,40 +377,85 @@ async function runPdfImportBatch(req, jewellerId, jewellerName, entries, jobId =
       const amount = Number(raw.amount || 0);
       const remark = String(raw.remark || '').trim().slice(0, 240);
       if (!custName || !date || (fine <= 0 && weight <= 0 && amount <= 0)) continue;
-
-      let customerId = custMap.get(custName.toLowerCase());
-      if (!customerId) {
-        const insCust = await client.query(
-          'INSERT INTO kitaab.customers (jeweller_id, name) VALUES ($1, $2) RETURNING id',
-          [jewellerId, custName]
-        );
-        customerId = insCust.rows[0].id;
-        custMap.set(custName.toLowerCase(), customerId);
-        createdCustomers++;
+      const lower = custName.toLowerCase();
+      if (!custMap.has(lower) && !missingNames.has(lower)) {
+        missingNames.set(lower, custName);
       }
+      normalized.push({ custName, lower, type, category, date, fine, weight, amount, remark });
+    }
 
-      // Deduplication check
-      const dup = await client.query(
-        `SELECT id FROM kitaab.transactions
-         WHERE jeweller_id = $1 AND customer_id = $2 AND date = $3 AND type = $4 AND amount = $5 AND COALESCE(remark, '') = $6
-         LIMIT 1`,
-        [jewellerId, customerId, date, type, amount, remark]
+    // 2. Bulk-create any missing customers in a single SQL query
+    let createdCustomers = 0;
+    if (missingNames.size > 0) {
+      if (jobId) await updateJob(jobId, { progress: 30, message: `Creating ${missingNames.size} customer(s)…` });
+      const newNames = [...missingNames.values()];
+      const insCust = await client.query(
+        `INSERT INTO kitaab.customers (jeweller_id, name)
+         SELECT $1, u.name FROM UNNEST($2::text[]) AS u(name)
+         RETURNING id, name`,
+        [jewellerId, newNames]
       );
-      if (dup.rows.length) {
+      for (const c of insCust.rows) {
+        custMap.set(c.name.trim().toLowerCase(), c.id);
+      }
+      createdCustomers = insCust.rows.length;
+    }
+
+    // 3. Single-query deduplication check against existing DB rows
+    if (jobId) await updateJob(jobId, { progress: 50, message: 'Checking duplicates…' });
+    const existingRes = await client.query(
+      `SELECT customer_id, date::text AS date, type, amount, COALESCE(remark, '') AS remark
+       FROM kitaab.transactions
+       WHERE jeweller_id = $1`,
+      [jewellerId]
+    );
+    const seenKeys = new Set(
+      existingRes.rows.map(
+        (r) => `${r.customer_id}|${String(r.date).slice(0, 10)}|${r.type}|${Number(r.amount)}|${r.remark}`
+      )
+    );
+
+    const toInsert = [];
+    let skippedDuplicates = 0;
+    for (const row of normalized) {
+      const customerId = custMap.get(row.lower);
+      if (!customerId) continue;
+      const key = `${customerId}|${row.date}|${row.type}|${row.amount}|${row.remark}`;
+      if (seenKeys.has(key)) {
         skippedDuplicates++;
       } else {
-        await client.query(
-          `INSERT INTO kitaab.transactions
-             (jeweller_id, customer_id, type, category, date, fine, weight, amount, remark)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-          [jewellerId, customerId, type, category, date, fine, weight, amount, remark]
-        );
-        imported++;
+        seenKeys.add(key);
+        toInsert.push({ ...row, customerId });
       }
+    }
 
-      if (jobId && (i % 10 === 0 || i === total - 1)) {
-        const pct = Math.min(95, 20 + Math.round(((i + 1) / total) * 75));
-        await updateJob(jobId, { progress: pct, message: `Imported ${i + 1} of ${total} rows…` });
+    // 4. Bulk-insert in chunks of 200 using UNNEST
+    let imported = 0;
+    const CHUNK = 200;
+    for (let start = 0; start < toInsert.length; start += CHUNK) {
+      const slice = toInsert.slice(start, start + CHUNK);
+      await client.query(
+        `INSERT INTO kitaab.transactions
+           (jeweller_id, customer_id, type, category, date, fine, weight, amount, remark)
+         SELECT $1, u.cid, u.tp, u.cat, u.dt::date, u.fn, u.wt, u.amt, u.rmk
+         FROM UNNEST($2::bigint[], $3::text[], $4::text[], $5::text[], $6::numeric[], $7::numeric[], $8::numeric[], $9::text[])
+           AS u(cid, tp, cat, dt, fn, wt, amt, rmk)`,
+        [
+          jewellerId,
+          slice.map((r) => r.customerId),
+          slice.map((r) => r.type),
+          slice.map((r) => r.category),
+          slice.map((r) => r.date),
+          slice.map((r) => r.fine),
+          slice.map((r) => r.weight),
+          slice.map((r) => r.amount),
+          slice.map((r) => r.remark),
+        ]
+      );
+      imported += slice.length;
+      if (jobId) {
+        const pct = Math.min(95, 55 + Math.round(((start + slice.length) / Math.max(1, toInsert.length)) * 40));
+        await updateJob(jobId, { progress: pct, message: `Imported ${imported} of ${toInsert.length} rows…` });
       }
     }
 

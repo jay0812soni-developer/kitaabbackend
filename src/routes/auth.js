@@ -61,8 +61,8 @@ authRouter.post('/signup', async (req, res) => {
     if (!name || !passcode) {
       return res.status(400).json({ status: 'error', message: 'Name and passcode required' });
     }
-    if (passcode.length < 4) {
-      return res.status(400).json({ status: 'error', message: 'Passcode must be at least 4 characters' });
+    if (!/^\d{6}$/.test(passcode)) {
+      return res.status(400).json({ status: 'error', message: 'PIN must be exactly 6 digits' });
     }
     const created = await signupQueue.run(async () => {
       const existing = await query(
@@ -359,8 +359,8 @@ authRouter.post('/reset-passcode', async (req, res) => {
   try {
     const resetToken = String(req.body.reset_token || '');
     const newPasscode = String(req.body.new_passcode || '');
-    if (!resetToken || newPasscode.length < 4) {
-      return res.status(400).json({ status: 'error', message: 'Valid reset token and new passcode required' });
+    if (!resetToken || !/^\d{6}$/.test(newPasscode)) {
+      return res.status(400).json({ status: 'error', message: 'Valid reset token and a 6-digit PIN are required' });
     }
     let jewellerId;
     try {
@@ -386,10 +386,10 @@ authRouter.post('/change-passcode', requireJeweller, async (req, res) => {
   try {
     const currentPasscode = String(req.body.current_passcode || '');
     const newPasscode = String(req.body.new_passcode || '');
-    if (!currentPasscode || newPasscode.length < 4) {
+    if (!currentPasscode || !/^\d{6}$/.test(newPasscode)) {
       return res.status(400).json({
         status: 'error',
-        message: 'Current passcode and a new passcode (min 4 characters) are required',
+        message: 'Current PIN and a new 6-digit PIN are required',
       });
     }
     const rows = await query(

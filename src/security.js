@@ -59,12 +59,12 @@ export const adminLimiter = rateLimit({
 
 export const importLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 15,
+  max: 5,
   standardHeaders: true,
   legacyHeaders: false,
   passOnStoreError: true,
   store: makeStore('import'),
-  message: { status: 'error', message: 'Too many PDF imports. Please wait a few minutes.' },
+  message: { status: 'error', message: 'PDF import limit reached (max 5). Please wait a few minutes.' },
 });
 
 export function safeError(res, status, publicMessage, err) {
