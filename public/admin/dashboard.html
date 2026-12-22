@@ -66,6 +66,7 @@
             <th>Customers</th>
             <th>Txns</th>
             <th>Net ₹</th>
+            <th>Last Entry</th>
             <th>Joined</th>
             <th></th>
           </tr>
@@ -308,7 +309,7 @@
         const tbody = document.getElementById('rows');
         tbody.innerHTML = '';
         if (!data.jewellers.length) {
-          tbody.innerHTML = '<tr><td colspan="6">No jewellers found.</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="7">No jewellers found.</td></tr>';
           return;
         }
         for (const j of data.jewellers) {
@@ -318,6 +319,7 @@
             <td>${j.customer_count}</td>
             <td>${j.transaction_count}</td>
             <td>${fmtMoney(j.net_amount)}</td>
+            <td>${j.last_entry_at ? `${fmtDate(j.last_entry_at)}<br><small class="muted">${Admin.escape(j.last_entry_summary || '')}</small>` : '—'}</td>
             <td>${fmtDate(j.created_at)}</td>
             <td class="actions-cell">
               <a class="link" href="/admin/jeweller.html?id=${j.id}">Details</a>

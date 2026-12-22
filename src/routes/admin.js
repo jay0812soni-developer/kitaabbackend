@@ -106,8 +106,19 @@ adminRouter.get('/jewellers', requireAdmin, async (req, res) => {
              (SELECT COUNT(*)::int FROM kitaab.customers c WHERE c.jeweller_id = j.id) AS customer_count,
              (SELECT COUNT(*)::int FROM kitaab.transactions t WHERE t.jeweller_id = j.id) AS transaction_count,
              (SELECT COALESCE(SUM(CASE WHEN t.type='jama' THEN t.amount ELSE -t.amount END),0)
-                FROM kitaab.transactions t WHERE t.jeweller_id = j.id) AS net_amount
+                FROM kitaab.transactions t WHERE t.jeweller_id = j.id) AS net_amount,
+             le.created_at AS last_entry_at,
+             le.last_entry_summary
       FROM kitaab.jewellers j
+      LEFT JOIN LATERAL (
+        SELECT t.created_at,
+               CONCAT(UPPER(t.category), ' ', UPPER(t.type), ' ₹', ROUND(t.amount::numeric, 2), ' (', COALESCE(c.name, 'Customer'), ')') AS last_entry_summary
+        FROM kitaab.transactions t
+        LEFT JOIN kitaab.customers c ON c.id = t.customer_id
+        WHERE t.jeweller_id = j.id
+        ORDER BY t.created_at DESC, t.id DESC
+        LIMIT 1
+      ) le ON true
       WHERE 1=1`;
     const params = [];
     if (q) {
@@ -122,7 +133,7 @@ adminRouter.get('/jewellers', requireAdmin, async (req, res) => {
       sql += ' AND j.created_at::date <= ?';
       params.push(to);
     }
-    sql += ' ORDER BY j.name ASC';
+    sql += ' ORDER BY le.created_at DESC NULLS LAST, j.name ASC';
     const rows = await query(sql, params);
 
     if (format === 'csv') {
@@ -479,11 +490,40 @@ adminRouter.get('/db/table/:name', requireAdmin, async (req, res) => {
     }
 
     const [cnt] = await query(`SELECT COUNT(*)::int AS c FROM kitaab.${name} ${where}`, params);
-    const selectCols = meta.columns.join(', ');
-    const rows = await query(
-      `SELECT ${selectCols} FROM kitaab.${name} ${where} ORDER BY id DESC LIMIT ? OFFSET ?`,
-      [...params, limit, offset]
-    );
+    let colsOut = [...meta.columns];
+    let rows;
+    if (name === 'transactions') {
+      const aliasedCols = meta.columns.map((c) => `t.${c}`).join(', ');
+      const tWhere = where ? where.replace(/\b(type|category|remark)\b/g, 't.$1') : '';
+      rows = await query(
+        `SELECT ${aliasedCols}, j.name AS jeweller_name, c.name AS customer_name
+         FROM kitaab.transactions t
+         LEFT JOIN kitaab.jewellers j ON j.id = t.jeweller_id
+         LEFT JOIN kitaab.customers c ON c.id = t.customer_id
+         ${tWhere}
+         ORDER BY t.id DESC LIMIT ? OFFSET ?`,
+        [...params, limit, offset]
+      );
+      colsOut = ['id', 'jeweller_name', 'customer_name', ...meta.columns.filter((c) => c !== 'id')];
+    } else if (name === 'customers') {
+      const aliasedCols = meta.columns.map((c) => `c.${c}`).join(', ');
+      const cWhere = where ? where.replace(/\b(name)\b/g, 'c.$1') : '';
+      rows = await query(
+        `SELECT ${aliasedCols}, j.name AS jeweller_name
+         FROM kitaab.customers c
+         LEFT JOIN kitaab.jewellers j ON j.id = c.jeweller_id
+         ${cWhere}
+         ORDER BY c.id DESC LIMIT ? OFFSET ?`,
+        [...params, limit, offset]
+      );
+      colsOut = ['id', 'jeweller_name', ...meta.columns.filter((c) => c !== 'id')];
+    } else {
+      const selectCols = meta.columns.join(', ');
+      rows = await query(
+        `SELECT ${selectCols} FROM kitaab.${name} ${where} ORDER BY id DESC LIMIT ? OFFSET ?`,
+        [...params, limit, offset]
+      );
+    }
 
     return res.json({
       status: 'success',
@@ -491,7 +531,7 @@ adminRouter.get('/db/table/:name', requireAdmin, async (req, res) => {
       total: cnt.c,
       limit,
       offset,
-      columns: meta.columns,
+      columns: colsOut,
       rows: rows.map((r) => sanitizeRow(r, meta.redact)),
     });
   } catch (e) {
