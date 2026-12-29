@@ -47,6 +47,7 @@ customersRouter.post('/', async (req, res) => {
       [req.jeweller.sub, name, clientId]
     );
     await cacheDel(`kitaab:cust:${req.jeweller.sub}`);
+    await cacheDel(`kitaab:tx:${req.jeweller.sub}:bootstrap`);
     await logAudit(req, {
       actorType: 'jeweller',
       actorId: req.jeweller.sub,
@@ -80,6 +81,7 @@ customersRouter.put('/:id', async (req, res) => {
       return res.status(404).json({ status: 'error', message: 'Customer not found' });
     }
     await cacheDel(`kitaab:cust:${req.jeweller.sub}`);
+    await cacheDel(`kitaab:tx:${req.jeweller.sub}:bootstrap`);
     await cacheDelPrefix(`kitaab:tx:${req.jeweller.sub}:`);
     await logAudit(req, {
       actorType: 'jeweller',

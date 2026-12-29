@@ -45,6 +45,53 @@ function sumNet(rows) {
   };
 }
 
+transactionsRouter.get('/bootstrap', async (req, res) => {
+  try {
+    const jid = req.jeweller.sub;
+    const cacheKey = `kitaab:tx:${jid}:bootstrap`;
+    let payload = await cacheGet(cacheKey);
+    if (!payload) {
+      const [customers, transactions, notifRows] = await Promise.all([
+        query(
+          'SELECT id, name, created_at FROM kitaab.customers WHERE jeweller_id = ? ORDER BY name ASC',
+          [jid]
+        ),
+        query(
+          `SELECT t.*, c.name AS customer_name
+           FROM kitaab.transactions t
+           LEFT JOIN kitaab.customers c ON c.id = t.customer_id
+           WHERE t.jeweller_id = ?
+           ORDER BY t.date DESC, t.id DESC`,
+          [jid]
+        ),
+        query(
+          'SELECT COUNT(*)::int AS unread FROM kitaab.notifications WHERE (jeweller_id = ? OR jeweller_id IS NULL) AND is_read = false',
+          [jid]
+        ).catch(() => [{ unread: 0 }]),
+      ]);
+      const etag = `"kb-${jid}-${customers.length}-${transactions.length}-${transactions[0]?.id || 0}"`;
+      payload = {
+        status: 'success',
+        customers,
+        transactions,
+        net: sumNet(transactions),
+        unread_notifications: notifRows[0]?.unread || 0,
+        synced_at: new Date().toISOString(),
+        etag,
+      };
+      await cacheSet(cacheKey, payload, 90);
+    }
+    if (payload.etag && req.headers['if-none-match'] === payload.etag) {
+      return res.status(304).end();
+    }
+    if (payload.etag) res.setHeader('ETag', payload.etag);
+    return res.json(payload);
+  } catch (e) {
+    console.error('Bootstrap error:', e);
+    return res.status(500).json({ status: 'error', message: 'Failed to load bootstrap data' });
+  }
+});
+
 transactionsRouter.get('/khatabook', async (req, res) => {
   try {
     const category = req.query.category ? String(req.query.category).trim().toLowerCase() : null;
