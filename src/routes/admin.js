@@ -827,3 +827,43 @@ adminRouter.get('/analytics', requireAdmin, async (req, res) => {
     return res.status(500).json({ status: 'error', message: 'Failed to load analytics' });
   }
 });
+
+adminRouter.get('/leads', requireAdmin, async (req, res) => {
+  try {
+    const format = String(req.query.format || '').toLowerCase();
+    const rows = await query(
+      `SELECT id, email, name, picture, source, path, visits_count,
+              created_at,
+              last_seen_at,
+              to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH12:MI AM') || ' IST' AS created_ist,
+              to_char(last_seen_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH12:MI AM') || ' IST' AS last_seen_ist
+       FROM kitaab.google_leads
+       ORDER BY last_seen_at DESC, id DESC
+       LIMIT 200`
+    );
+
+    if (format === 'csv') {
+      const header = 'id,name,email,source,path,visits_count,first_seen_ist,last_seen_ist';
+      const lines = rows.map((r) =>
+        [
+          r.id,
+          `"${String(r.name || '').replace(/"/g, '""')}"`,
+          `"${String(r.email || '').replace(/"/g, '""')}"`,
+          `"${String(r.source || '').replace(/"/g, '""')}"`,
+          `"${String(r.path || '').replace(/"/g, '""')}"`,
+          r.visits_count || 1,
+          `"${r.created_ist || ''}"`,
+          `"${r.last_seen_ist || ''}"`,
+        ].join(',')
+      );
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="kitaab-google-leads-ist.csv"');
+      return res.send([header, ...lines].join('\n'));
+    }
+
+    return res.json({ status: 'success', leads: rows });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to load leads' });
+  }
+});

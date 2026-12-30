@@ -46,6 +46,7 @@ app.use('/api/auth/change-passcode', authLimiter);
 app.use('/api/auth/security-question', authLimiter);
 app.use('/api/admin/login', adminLoginLimiter);
 app.use('/api/track', trackLimiter);
+app.use('/api/leads/google', trackLimiter);
 
 app.get('/health', async (_req, res) => {
   const started = Date.now();

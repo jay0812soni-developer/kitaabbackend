@@ -124,6 +124,25 @@ export async function ensureSchemaExtras() {
       CREATE INDEX IF NOT EXISTS idx_page_events_path_created
       ON kitaab.page_events (path, created_at DESC)
     `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.google_leads (
+        id BIGSERIAL PRIMARY KEY,
+        google_sub VARCHAR(64) NOT NULL DEFAULT '',
+        email VARCHAR(255) NOT NULL,
+        name VARCHAR(255) NOT NULL DEFAULT '',
+        picture TEXT NOT NULL DEFAULT '',
+        source VARCHAR(40) NOT NULL DEFAULT 'one_tap',
+        path VARCHAR(180) NOT NULL DEFAULT '/',
+        ip_address VARCHAR(64) NOT NULL DEFAULT '',
+        visits_count INT NOT NULL DEFAULT 1,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_google_leads_email
+      ON kitaab.google_leads (LOWER(email))
+    `);
   } catch (e) {
     // TiDB / older PG may not support IF NOT EXISTS on ADD COLUMN
     try {

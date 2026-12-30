@@ -17,6 +17,7 @@ export const config = {
   port: Number(process.env.PORT || 3000),
   nodeEnv: process.env.NODE_ENV || 'development',
   publicApiUrl: env('PUBLIC_API_URL', 'http://localhost:3000'),
+  googleClientId: env('GOOGLE_CLIENT_ID'),
   redisUrl: env('REDIS_URL'),
   signupConcurrency: Math.max(1, Number(process.env.SIGNUP_CONCURRENCY || 4)),
   webConcurrency: Math.max(1, Number(process.env.WEB_CONCURRENCY || 1)),

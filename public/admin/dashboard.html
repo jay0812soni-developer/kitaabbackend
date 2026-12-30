@@ -111,6 +111,35 @@
     </section>
 
     <section class="panel">
+      <div class="row">
+        <div>
+          <h2>Google Sign-In Leads (IST)</h2>
+          <p class="muted" style="margin:0">Captured automatically via Google One Tap popup</p>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="ghost" id="btnLeadsCsv">Export Leads CSV</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email ID</th>
+              <th>Source / Page</th>
+              <th>Visits</th>
+              <th>First Seen (IST)</th>
+              <th>Last Seen (IST)</th>
+            </tr>
+          </thead>
+          <tbody id="anLeadRows">
+            <tr><td colspan="6">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
       <h2>Top Pages &amp; Calculators</h2>
       <div class="table-wrap">
         <table>
@@ -620,6 +649,26 @@
               <td>${Admin.escape(ev.device_type)}</td>
             </tr>
           `).join('');
+
+        const leadBody = document.getElementById('anLeadRows');
+        try {
+          const ld = await Admin.api('GET', '/api/admin/leads');
+          const leads = ld.leads || [];
+          leadBody.innerHTML = !leads.length
+            ? '<tr><td colspan="6">No Google Sign-In leads captured yet.</td></tr>'
+            : leads.map((l) => `
+              <tr>
+                <td><strong>${Admin.escape(l.name || '—')}</strong></td>
+                <td>${Admin.escape(l.email)}</td>
+                <td><code>${Admin.escape(l.path || '/')}</code> <span class="badge brass">${Admin.escape(l.source || 'one_tap')}</span></td>
+                <td>${l.visits_count || 1}</td>
+                <td>${Admin.escape(l.created_ist || '—')}</td>
+                <td>${Admin.escape(l.last_seen_ist || '—')}</td>
+              </tr>
+            `).join('');
+        } catch (le) {
+          leadBody.innerHTML = `<tr><td colspan="6" class="error">${Admin.escape(le.message)}</td></tr>`;
+        }
       } catch (e) {
         pageBody.innerHTML = `<tr><td colspan="4" class="error">${Admin.escape(e.message)}</td></tr>`;
         evtBody.innerHTML = '';
@@ -627,6 +676,18 @@
     }
     document.getElementById('anDays').onchange = loadAnalytics;
     document.getElementById('btnAnRefresh').onclick = loadAnalytics;
+    document.getElementById('btnLeadsCsv').onclick = async () => {
+      const res = await fetch('/api/admin/leads?format=csv', {
+        headers: { Authorization: 'Bearer ' + Admin.getToken() },
+      });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'kitaab-google-leads-ist.csv';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
 
     // --- Audit Logs ---
     async function loadAuditLogs() {
