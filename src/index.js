@@ -10,10 +10,11 @@ import { cacheGet, cacheSet, redisPing } from './redis.js';
 import { signupQueue } from './queue.js';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/admin.js';
+import { analyticsRouter } from './routes/analytics.js';
 import { customersRouter } from './routes/customers.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { transactionsRouter } from './routes/transactions.js';
-import { apiLimiter, authLimiter, adminLimiter, securityHeaders } from './security.js';
+import { apiLimiter, authLimiter, adminLimiter, adminLoginLimiter, trackLimiter, securityHeaders } from './security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -43,7 +44,8 @@ app.use('/api/auth/forgot/birth-month', authLimiter);
 app.use('/api/auth/reset-passcode', authLimiter);
 app.use('/api/auth/change-passcode', authLimiter);
 app.use('/api/auth/security-question', authLimiter);
-app.use('/api/admin/login', authLimiter);
+app.use('/api/admin/login', adminLoginLimiter);
+app.use('/api/track', trackLimiter);
 
 app.get('/health', async (_req, res) => {
   const started = Date.now();
@@ -127,6 +129,7 @@ app.get('/api/app/version', async (req, res) => {
 });
 
 app.use('/api/auth', authRouter);
+app.use('/api', analyticsRouter);
 app.use('/api/admin', adminLimiter, adminRouter);
 app.use('/api/customers', customersRouter);
 app.use('/api/transactions', transactionsRouter);

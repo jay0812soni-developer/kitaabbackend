@@ -10,20 +10,24 @@
 </head>
 <body>
   <header class="top">
-    <div>
-      <p class="brand">KITAAB Admin</p>
-      <h1>Dashboard</h1>
+    <div class="top-brand">
+      <img src="/admin/brand_logo.png" alt="KITAAB" />
+      <div>
+        <p class="brand">KITAAB ADMIN</p>
+        <h1>Control Center</h1>
+      </div>
     </div>
     <div class="actions">
-      <a class="link" href="/">Health Portal</a>
+      <a class="link" href="/">Health</a>
       <button type="button" class="ghost" id="logout">Logout</button>
     </div>
   </header>
 
   <nav class="tabs" aria-label="Admin sections">
     <button type="button" class="tab active" data-tab="overview">Overview &amp; Jewellers</button>
-    <button type="button" class="tab" data-tab="health">API &amp; System Health</button>
-    <button type="button" class="tab" data-tab="database">Database Explorer</button>
+    <button type="button" class="tab" data-tab="analytics">Traffic &amp; Impressions</button>
+    <button type="button" class="tab" data-tab="health">API &amp; Health</button>
+    <button type="button" class="tab" data-tab="database">Database</button>
     <button type="button" class="tab" data-tab="audit">Audit Logs</button>
   </nav>
 
@@ -32,6 +36,7 @@
     <div class="stat"><span>Jewellers</span><strong id="s-jewellers">—</strong></div>
     <div class="stat"><span>Customers</span><strong id="s-customers">—</strong></div>
     <div class="stat"><span>Transactions</span><strong id="s-transactions">—</strong></div>
+    <div class="stat"><span>Site Impressions</span><strong id="s-impressions">—</strong></div>
   </section>
 
   <section class="charts panel">
@@ -75,6 +80,74 @@
       </table>
     </div>
   </section>
+  </div>
+
+  <div id="tab-analytics" hidden>
+    <section class="stats">
+      <div class="stat"><span>Total Impressions</span><strong id="an-impressions">—</strong></div>
+      <div class="stat"><span>Unique Visitors</span><strong id="an-visitors">—</strong></div>
+      <div class="stat"><span>Today Impressions</span><strong id="an-today">—</strong></div>
+      <div class="stat"><span>Calculator Uses</span><strong id="an-calc">—</strong></div>
+      <div class="stat"><span>CTA / Lead Clicks</span><strong id="an-cta">—</strong></div>
+      <div class="stat"><span>Total Signups</span><strong id="an-signups">—</strong></div>
+    </section>
+
+    <section class="panel">
+      <div class="row">
+        <h2>Site Impressions &amp; Visitors</h2>
+        <div class="row-actions">
+          <select id="anDays" style="width:auto;min-width:130px;padding:8px 12px">
+            <option value="7">Last 7 days</option>
+            <option value="14" selected>Last 14 days</option>
+            <option value="30">Last 30 days</option>
+          </select>
+          <button type="button" class="ghost" id="btnAnRefresh">Refresh</button>
+        </div>
+      </div>
+      <div class="chart-grid">
+        <div class="chart-box"><canvas id="chartTraffic"></canvas></div>
+        <div class="chart-box"><canvas id="chartSources"></canvas></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Top Pages &amp; Calculators</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Path</th>
+              <th>Impressions</th>
+              <th>Unique Visitors</th>
+              <th>Interactions</th>
+            </tr>
+          </thead>
+          <tbody id="anPageRows">
+            <tr><td colspan="4">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Recent Site Events</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Event</th>
+              <th>Page</th>
+              <th>Source</th>
+              <th>Device</th>
+            </tr>
+          </thead>
+          <tbody id="anEventRows">
+            <tr><td colspan="5">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </div>
 
   <div id="tab-health" hidden>
@@ -270,7 +343,7 @@
           datasets: [{
             label,
             data,
-            backgroundColor: ['#0f3d3e', '#c9a227', '#1f7a4c', '#5d6b6b', '#b42318'],
+            backgroundColor: ['#0b1317', '#c9a227', '#1b7a48', '#5d6d79', '#c43d32'],
             borderWidth: 0,
           }],
         },
@@ -288,6 +361,10 @@
       document.getElementById('s-jewellers').textContent = data.totals.jewellers;
       document.getElementById('s-customers').textContent = data.totals.customers;
       document.getElementById('s-transactions').textContent = data.totals.transactions;
+      try {
+        const an = await Admin.api('GET', '/api/admin/analytics?days=14');
+        document.getElementById('s-impressions').textContent = an.totals?.total_impressions ?? 0;
+      } catch {}
       const c = data.charts || {};
       paintChart('chartOverall', c.overall?.labels || [], c.overall?.data || [], 'Totals');
       paintChart('chartCustomers', c.top_customers?.labels || [], c.top_customers?.data || [], 'Customers');
@@ -442,14 +519,114 @@
           b.classList.toggle('active', b === btn)
         );
         document.getElementById('tab-overview').hidden = activeTab !== 'overview';
+        document.getElementById('tab-analytics').hidden = activeTab !== 'analytics';
         document.getElementById('tab-health').hidden = activeTab !== 'health';
         document.getElementById('tab-database').hidden = activeTab !== 'database';
         document.getElementById('tab-audit').hidden = activeTab !== 'audit';
+        if (activeTab === 'analytics') loadAnalytics();
         if (activeTab === 'health') loadSystem();
         if (activeTab === 'database') initDbExplorer();
         if (activeTab === 'audit') loadAuditLogs();
       };
     });
+
+    // --- Traffic & Impressions Analytics ---
+    async function loadAnalytics() {
+      const days = document.getElementById('anDays').value || '14';
+      const pageBody = document.getElementById('anPageRows');
+      const evtBody = document.getElementById('anEventRows');
+      pageBody.innerHTML = '<tr><td colspan="4">Loading…</td></tr>';
+      evtBody.innerHTML = '<tr><td colspan="5">Loading…</td></tr>';
+      try {
+        const d = await Admin.api('GET', `/api/admin/analytics?days=${encodeURIComponent(days)}`);
+        const t = d.totals || {};
+        document.getElementById('an-impressions').textContent = t.total_impressions ?? 0;
+        document.getElementById('an-visitors').textContent = t.unique_visitors ?? 0;
+        document.getElementById('an-today').textContent = t.today_impressions ?? 0;
+        document.getElementById('an-calc').textContent = t.calculator_uses ?? 0;
+        document.getElementById('an-cta').textContent = (t.cta_clicks || 0) + (t.lead_submits || 0);
+        document.getElementById('an-signups').textContent = t.total_signups ?? 0;
+        document.getElementById('s-impressions').textContent = t.total_impressions ?? 0;
+
+        if (charts.chartTraffic) charts.chartTraffic.destroy();
+        charts.chartTraffic = new Chart(document.getElementById('chartTraffic'), {
+          type: 'line',
+          data: {
+            labels: (d.daily || []).map((x) => x.day.slice(5)),
+            datasets: [
+              {
+                label: 'Impressions',
+                data: (d.daily || []).map((x) => x.impressions),
+                borderColor: '#c9a227',
+                backgroundColor: 'rgba(201,162,39,0.16)',
+                fill: true,
+                tension: 0.3,
+              },
+              {
+                label: 'Unique Visitors',
+                data: (d.daily || []).map((x) => x.visitors),
+                borderColor: '#1b7a48',
+                backgroundColor: 'transparent',
+                tension: 0.3,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { title: { display: true, text: `Daily Traffic (${days}d)` } },
+            scales: { y: { beginAtZero: true } },
+          },
+        });
+
+        const srcLabels = (d.by_source || []).map((s) => `${s.source}`);
+        const srcData = (d.by_source || []).map((s) => s.count);
+        if (charts.chartSources) charts.chartSources.destroy();
+        charts.chartSources = new Chart(document.getElementById('chartSources'), {
+          type: 'doughnut',
+          data: {
+            labels: srcLabels.length ? srcLabels : ['No data'],
+            datasets: [{
+              data: srcData.length ? srcData : [1],
+              backgroundColor: ['#0b1317', '#c9a227', '#1b7a48', '#5d6d79'],
+            }],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { title: { display: true, text: 'Events by Source' } },
+          },
+        });
+
+        pageBody.innerHTML = !(d.top_pages || []).length
+          ? '<tr><td colspan="4">No page impressions recorded yet.</td></tr>'
+          : d.top_pages.map((p) => `
+            <tr>
+              <td><code>${Admin.escape(p.path)}</code></td>
+              <td><strong>${p.impressions}</strong></td>
+              <td>${p.visitors}</td>
+              <td>${p.interactions}</td>
+            </tr>
+          `).join('');
+
+        evtBody.innerHTML = !(d.recent_events || []).length
+          ? '<tr><td colspan="5">No events recorded yet.</td></tr>'
+          : d.recent_events.map((ev) => `
+            <tr>
+              <td>${Admin.escape(String(ev.created_at || '').replace('T', ' ').slice(0, 16))}</td>
+              <td><span class="badge brass">${Admin.escape(ev.event_type)}</span></td>
+              <td><code>${Admin.escape(ev.path)}</code></td>
+              <td>${Admin.escape(ev.source)}</td>
+              <td>${Admin.escape(ev.device_type)}</td>
+            </tr>
+          `).join('');
+      } catch (e) {
+        pageBody.innerHTML = `<tr><td colspan="4" class="error">${Admin.escape(e.message)}</td></tr>`;
+        evtBody.innerHTML = '';
+      }
+    }
+    document.getElementById('anDays').onchange = loadAnalytics;
+    document.getElementById('btnAnRefresh').onclick = loadAnalytics;
 
     // --- Audit Logs ---
     async function loadAuditLogs() {

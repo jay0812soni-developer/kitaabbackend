@@ -57,6 +57,26 @@ export const adminLimiter = rateLimit({
   message: { status: 'error', message: 'Too many admin requests. Try again later.' },
 });
 
+export const adminLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  passOnStoreError: true,
+  store: makeStore('admin_login'),
+  message: { status: 'error', message: 'Too many admin login attempts. Locked for 15 minutes.' },
+});
+
+export const trackLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 150,
+  standardHeaders: true,
+  legacyHeaders: false,
+  passOnStoreError: true,
+  store: makeStore('track'),
+  message: { status: 'error', message: 'Tracking rate limit reached' },
+});
+
 export const importLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,

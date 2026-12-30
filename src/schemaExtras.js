@@ -100,6 +100,30 @@ export async function ensureSchemaExtras() {
       CREATE INDEX IF NOT EXISTS idx_notifications_jeweller
       ON kitaab.notifications (jeweller_id, created_at DESC)
     `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.page_events (
+        id BIGSERIAL PRIMARY KEY,
+        event_type VARCHAR(32) NOT NULL DEFAULT 'pageview',
+        path VARCHAR(180) NOT NULL DEFAULT '/',
+        source VARCHAR(40) NOT NULL DEFAULT 'web',
+        referrer VARCHAR(255) NOT NULL DEFAULT '',
+        visitor_hash VARCHAR(64) NOT NULL DEFAULT '',
+        device_type VARCHAR(24) NOT NULL DEFAULT 'desktop',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_page_events_created
+      ON kitaab.page_events (created_at DESC)
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_page_events_type_created
+      ON kitaab.page_events (event_type, created_at DESC)
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_page_events_path_created
+      ON kitaab.page_events (path, created_at DESC)
+    `);
   } catch (e) {
     // TiDB / older PG may not support IF NOT EXISTS on ADD COLUMN
     try {

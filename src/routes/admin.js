@@ -24,9 +24,25 @@ adminRouter.post('/login', async (req, res) => {
       [username]
     );
     if (!rows.length || !(await verifyPasscode(password, rows[0].password_hash))) {
+      await logAudit(req, {
+        actorType: 'admin',
+        actorId: null,
+        actorName: username,
+        action: 'ADMIN_LOGIN_FAILED',
+        entityType: 'admin',
+        details: { username },
+      });
       return res.status(401).json({ status: 'error', message: 'Invalid username or password' });
     }
     const token = signAdminToken(rows[0]);
+    await logAudit(req, {
+      actorType: 'admin',
+      actorId: rows[0].id,
+      actorName: rows[0].username,
+      action: 'ADMIN_LOGIN_SUCCESS',
+      entityType: 'admin',
+      entityId: rows[0].id,
+    });
     return res.json({
       status: 'success',
       token,
@@ -713,5 +729,101 @@ adminRouter.post('/notifications', requireAdmin, async (req, res) => {
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Failed to send notification' });
+  }
+});
+
+adminRouter.get('/analytics', requireAdmin, async (req, res) => {
+  try {
+    const days = Math.min(90, Math.max(1, Number(req.query.days || 14)));
+
+    const [totals] = await query(
+      `SELECT
+         COUNT(*)::int AS total_events,
+         COUNT(*) FILTER (WHERE event_type = 'pageview')::int AS total_impressions,
+         COUNT(DISTINCT NULLIF(visitor_hash, ''))::int AS unique_visitors,
+         COUNT(*) FILTER (WHERE event_type = 'pageview' AND created_at::date = CURRENT_DATE)::int AS today_impressions,
+         COUNT(DISTINCT NULLIF(visitor_hash, '')) FILTER (WHERE created_at::date = CURRENT_DATE)::int AS today_visitors,
+         COUNT(*) FILTER (WHERE event_type = 'calculator')::int AS calculator_uses,
+         COUNT(*) FILTER (WHERE event_type = 'cta_click')::int AS cta_clicks,
+         COUNT(*) FILTER (WHERE event_type = 'lead_submit')::int AS lead_submits
+       FROM kitaab.page_events`
+    );
+
+    const [signupTotals] = await query(
+      `SELECT
+         COUNT(*)::int AS total_signups,
+         COUNT(*) FILTER (WHERE created_at::date = CURRENT_DATE)::int AS today_signups
+       FROM kitaab.jewellers`
+    );
+
+    const daily = await query(
+      `SELECT
+         to_char(d::date, 'YYYY-MM-DD') AS day,
+         COALESCE(COUNT(e.id) FILTER (WHERE e.event_type = 'pageview'), 0)::int AS impressions,
+         COALESCE(COUNT(DISTINCT NULLIF(e.visitor_hash, '')), 0)::int AS visitors,
+         COALESCE(COUNT(e.id) FILTER (WHERE e.event_type IN ('cta_click', 'lead_submit')), 0)::int AS clicks
+       FROM generate_series(CURRENT_DATE - (?::int - 1), CURRENT_DATE, '1 day'::interval) d
+       LEFT JOIN kitaab.page_events e ON e.created_at::date = d::date
+       GROUP BY d::date
+       ORDER BY d::date ASC`,
+      [days]
+    );
+
+    const topPages = await query(
+      `SELECT
+         path,
+         COUNT(*) FILTER (WHERE event_type = 'pageview')::int AS impressions,
+         COUNT(DISTINCT NULLIF(visitor_hash, ''))::int AS visitors,
+         COUNT(*) FILTER (WHERE event_type IN ('cta_click', 'calculator', 'lead_submit'))::int AS interactions
+       FROM kitaab.page_events
+       WHERE created_at >= NOW() - (?::int || ' days')::interval
+       GROUP BY path
+       ORDER BY impressions DESC, interactions DESC
+       LIMIT 15`,
+      [days]
+    );
+
+    const bySource = await query(
+      `SELECT source, COUNT(*)::int AS count
+       FROM kitaab.page_events
+       WHERE created_at >= NOW() - (?::int || ' days')::interval
+       GROUP BY source
+       ORDER BY count DESC`,
+      [days]
+    );
+
+    const byDevice = await query(
+      `SELECT device_type, COUNT(*)::int AS count
+       FROM kitaab.page_events
+       WHERE created_at >= NOW() - (?::int || ' days')::interval
+       GROUP BY device_type
+       ORDER BY count DESC`,
+      [days]
+    );
+
+    const recentEvents = await query(
+      `SELECT id, event_type, path, source, device_type, referrer, created_at
+       FROM kitaab.page_events
+       ORDER BY created_at DESC, id DESC
+       LIMIT 25`
+    );
+
+    return res.json({
+      status: 'success',
+      days,
+      totals: {
+        ...totals,
+        total_signups: signupTotals?.total_signups || 0,
+        today_signups: signupTotals?.today_signups || 0,
+      },
+      daily,
+      top_pages: topPages,
+      by_source: bySource,
+      by_device: byDevice,
+      recent_events: recentEvents,
+    });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to load analytics' });
   }
 });
