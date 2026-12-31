@@ -905,3 +905,74 @@ adminRouter.get('/unregistered-numbers', requireAdmin, async (req, res) => {
     return res.status(500).json({ status: 'error', message: 'Failed to load unregistered numbers' });
   }
 });
+
+adminRouter.get('/phone-popup', requireAdmin, async (_req, res) => {
+  try {
+    const rows = await query(
+      `SELECT require_phone_popup, phone_popup_mandatory, phone_popup_title, phone_popup_message
+       FROM kitaab.app_config WHERE id = 1 LIMIT 1`
+    );
+    const [stats] = await query(
+      `SELECT
+         COUNT(*)::int AS total_jewellers,
+         COUNT(*) FILTER (WHERE COALESCE(phone, '') <> '')::int AS with_phone,
+         COUNT(*) FILTER (WHERE COALESCE(phone, '') = '')::int AS missing_phone
+       FROM kitaab.jewellers`
+    );
+    const r = rows[0] || {};
+    return res.json({
+      status: 'success',
+      config: {
+        enabled: r.require_phone_popup !== false,
+        mandatory: r.phone_popup_mandatory !== false,
+        title: r.phone_popup_title || 'Add Your Mobile Number',
+        message:
+          r.phone_popup_message ||
+          'Please enter your 10-digit mobile number to secure your shop ledger and receive important updates.',
+      },
+      stats: stats || { total_jewellers: 0, with_phone: 0, missing_phone: 0 },
+    });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to load phone popup config' });
+  }
+});
+
+adminRouter.post('/phone-popup', requireAdmin, async (req, res) => {
+  try {
+    const enabled = Boolean(req.body?.enabled);
+    const mandatory = Boolean(req.body?.mandatory);
+    const title = String(req.body?.title || 'Add Your Mobile Number').trim().slice(0, 180) || 'Add Your Mobile Number';
+    const message =
+      String(req.body?.message || '').trim().slice(0, 800) ||
+      'Please enter your 10-digit mobile number to secure your shop ledger and receive important updates.';
+
+    await query(
+      `UPDATE kitaab.app_config
+       SET require_phone_popup = ?,
+           phone_popup_mandatory = ?,
+           phone_popup_title = ?,
+           phone_popup_message = ?,
+           updated_at = NOW()
+       WHERE id = 1`,
+      [enabled, mandatory, title, message]
+    );
+    await cacheDel('kitaab:phone_popup');
+    await logAudit(req, {
+      actorType: 'admin',
+      actorId: req.admin?.sub || null,
+      actorName: req.admin?.name || 'admin',
+      action: 'ADMIN_UPDATE_PHONE_POPUP',
+      entityType: 'app_config',
+      entityId: 1,
+      details: { enabled, mandatory, title },
+    });
+    return res.json({
+      status: 'success',
+      config: { enabled, mandatory, title, message },
+    });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to save phone popup config' });
+  }
+});

@@ -177,6 +177,22 @@ export async function ensureSchemaExtras() {
       CREATE INDEX IF NOT EXISTS idx_shared_links_lookup
       ON kitaab.shared_links (jeweller_id, customer_id, transaction_id)
     `);
+    await client.query(`
+      ALTER TABLE kitaab.app_config
+      ADD COLUMN IF NOT EXISTS require_phone_popup BOOLEAN NOT NULL DEFAULT TRUE
+    `);
+    await client.query(`
+      ALTER TABLE kitaab.app_config
+      ADD COLUMN IF NOT EXISTS phone_popup_mandatory BOOLEAN NOT NULL DEFAULT TRUE
+    `);
+    await client.query(`
+      ALTER TABLE kitaab.app_config
+      ADD COLUMN IF NOT EXISTS phone_popup_title VARCHAR(180) NOT NULL DEFAULT 'Add Your Mobile Number'
+    `);
+    await client.query(`
+      ALTER TABLE kitaab.app_config
+      ADD COLUMN IF NOT EXISTS phone_popup_message TEXT NOT NULL DEFAULT 'Please enter your 10-digit mobile number to secure your shop ledger and receive important updates.'
+    `);
   } catch (e) {
     // TiDB / older PG may not support IF NOT EXISTS on ADD COLUMN
     try {

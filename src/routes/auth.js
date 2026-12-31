@@ -20,6 +20,27 @@ function normalizePhone(raw) {
   return digits.slice(-10);
 }
 
+async function getPhonePopupConfig() {
+  const cacheKey = 'kitaab:phone_popup';
+  const cached = await cacheGet(cacheKey);
+  if (cached) return cached;
+  const rows = await query(
+    `SELECT require_phone_popup, phone_popup_mandatory, phone_popup_title, phone_popup_message
+     FROM kitaab.app_config WHERE id = 1 LIMIT 1`
+  );
+  const r = rows[0] || {};
+  const cfg = {
+    enabled: r.require_phone_popup !== false,
+    mandatory: r.phone_popup_mandatory !== false,
+    title: r.phone_popup_title || 'Add Your Mobile Number',
+    message:
+      r.phone_popup_message ||
+      'Please enter your 10-digit mobile number to secure your shop ledger and receive important updates.',
+  };
+  await cacheSet(cacheKey, cfg, 60);
+  return cfg;
+}
+
 function signResetToken(jewellerId) {
   return jwt.sign(
     { sub: jewellerId, role: 'reset' },
@@ -130,7 +151,7 @@ authRouter.post('/login', async (req, res) => {
       return res.status(400).json({ status: 'error', message: 'Name and passcode required' });
     }
     const rows = await query(
-      `SELECT id, name, passcode_hash, security_question, security_answer, birth_month
+      `SELECT id, name, phone, passcode_hash, security_question, security_answer, birth_month
        FROM kitaab.jewellers WHERE LOWER(name) = LOWER(?) LIMIT 1`,
       [name]
     );
@@ -139,6 +160,8 @@ authRouter.post('/login', async (req, res) => {
     }
     const token = signJewellerToken(rows[0]);
     const needsSecurity = !rows[0].security_answer;
+    const needsPhone = !String(rows[0].phone || '').trim();
+    const phonePopup = needsPhone ? await getPhonePopupConfig() : null;
     await logAudit(req, {
       actorType: 'jeweller',
       actorId: rows[0].id,
@@ -151,8 +174,11 @@ authRouter.post('/login', async (req, res) => {
       status: 'success',
       jeweller_id: rows[0].id,
       jeweller_name: rows[0].name,
+      phone: rows[0].phone || '',
       token,
       needs_security: needsSecurity,
+      needs_phone: needsPhone,
+      phone_popup: phonePopup,
     });
   } catch (e) {
     console.error(e);
@@ -163,7 +189,7 @@ authRouter.post('/login', async (req, res) => {
 authRouter.get('/me', requireJeweller, async (req, res) => {
   try {
     const rows = await query(
-      `SELECT id, name, security_question, security_answer, birth_month, created_at
+      `SELECT id, name, phone, security_question, security_answer, birth_month, created_at
        FROM kitaab.jewellers WHERE id = ? LIMIT 1`,
       [req.jeweller.sub]
     );
@@ -171,20 +197,48 @@ authRouter.get('/me', requireJeweller, async (req, res) => {
       return res.status(404).json({ status: 'error', message: 'Not found' });
     }
     const j = rows[0];
+    const needsPhone = !String(j.phone || '').trim();
+    const phonePopup = needsPhone ? await getPhonePopupConfig() : null;
     return res.json({
       status: 'success',
       jeweller: {
         id: j.id,
         name: j.name,
+        phone: j.phone || '',
         security_question: j.security_question || null,
         has_security: !!j.security_answer,
         has_birth_month: !!j.birth_month,
+        needs_phone: needsPhone,
+        phone_popup: phonePopup,
         created_at: j.created_at,
       },
     });
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Failed to load profile' });
+  }
+});
+
+authRouter.post('/phone', requireJeweller, async (req, res) => {
+  try {
+    const phone = normalizePhone(req.body?.phone);
+    if (!phone) {
+      return res.status(400).json({ status: 'error', message: 'Valid 10-digit mobile number is required' });
+    }
+    await query('UPDATE kitaab.jewellers SET phone = ? WHERE id = ?', [phone, req.jeweller.sub]);
+    await logAudit(req, {
+      actorType: 'jeweller',
+      actorId: req.jeweller.sub,
+      actorName: req.jeweller.name,
+      action: 'JEWELLER_PHONE_UPDATED',
+      entityType: 'jeweller',
+      entityId: req.jeweller.sub,
+      details: { phone },
+    });
+    return res.json({ status: 'success', phone });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to save mobile number' });
   }
 });
 

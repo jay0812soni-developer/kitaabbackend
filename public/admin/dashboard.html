@@ -287,6 +287,23 @@
       </form>
       <p id="pushMsg" class="muted" style="margin-top:8px"></p>
     </section>
+
+    <section class="panel">
+      <h2>Mobile Number Collection Popup (Existing Users)</h2>
+      <p class="muted" id="ppStats" style="margin-bottom:12px">Loading mobile number coverage…</p>
+      <form id="phonePopupForm" class="search">
+        <label style="flex:1;min-width:180px">Popup Title<input id="ppTitle" required /></label>
+        <label style="flex:2;min-width:240px">Popup Message<input id="ppMessage" required /></label>
+        <label style="display:flex;align-items:center;gap:8px;min-width:160px;margin:0">
+          <input id="ppEnabled" type="checkbox" style="width:auto" /> Enable Popup
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;min-width:170px;margin:0">
+          <input id="ppMandatory" type="checkbox" style="width:auto" /> Mandatory (No Skip)
+        </label>
+        <button type="submit" style="width:auto">Save Popup Config</button>
+      </form>
+      <p id="ppMsg" class="muted" style="margin-top:8px"></p>
+    </section>
   </div>
 
   <div id="tab-database" hidden>
@@ -817,6 +834,7 @@
         `).join('');
         await runApiCheck();
         await loadAppVersion();
+        await loadPhonePopupConfig();
       } catch (ex) {
         document.getElementById('sysMeta').textContent = ex.message;
       }
@@ -850,6 +868,39 @@
           force_update: document.getElementById('avForce').checked,
         });
         msg.textContent = 'Saved! App update config is now live.';
+      } catch (ex) {
+        msg.textContent = ex.message;
+      }
+    });
+
+    async function loadPhonePopupConfig() {
+      try {
+        const d = await Admin.api('GET', '/api/admin/phone-popup');
+        const c = d.config || {};
+        const s = d.stats || {};
+        document.getElementById('ppTitle').value = c.title || 'Add Your Mobile Number';
+        document.getElementById('ppMessage').value = c.message || '';
+        document.getElementById('ppEnabled').checked = c.enabled !== false;
+        document.getElementById('ppMandatory').checked = c.mandatory !== false;
+        document.getElementById('ppStats').textContent =
+          `${s.with_phone || 0} of ${s.total_jewellers || 0} jewellers have added a mobile number (${s.missing_phone || 0} missing).`;
+      } catch (ex) {
+        document.getElementById('ppStats').textContent = ex.message;
+      }
+    }
+    document.getElementById('phonePopupForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('ppMsg');
+      msg.textContent = 'Saving…';
+      try {
+        await Admin.api('POST', '/api/admin/phone-popup', {
+          enabled: document.getElementById('ppEnabled').checked,
+          mandatory: document.getElementById('ppMandatory').checked,
+          title: document.getElementById('ppTitle').value.trim(),
+          message: document.getElementById('ppMessage').value.trim(),
+        });
+        msg.textContent = 'Mobile number popup configuration saved!';
+        loadPhonePopupConfig();
       } catch (ex) {
         msg.textContent = ex.message;
       }
