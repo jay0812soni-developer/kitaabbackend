@@ -1,5 +1,8 @@
-import webpush from 'web-push';
+import { createRequire } from 'module';
 import { pool } from './db.js';
+
+const require = createRequire(import.meta.url);
+const webpush = require('web-push');
 
 let _vapidKeys = null;
 let _vapidConfigured = false;
