@@ -202,25 +202,42 @@ export async function ensureSchemaExtras() {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
-    const presetCount = await client.query('SELECT COUNT(*)::int AS c FROM kitaab.notification_presets');
-    if ((presetCount.rows[0]?.c || 0) === 0) {
-      const seeds = [
-        ['Pending Udhar', 'Sona chandi toh okay, par hisaab? 👀', 'Your Jama–Udhar ledger is waiting—settle it before "kal aana" becomes a permanent habit.'],
-        ['Pending Udhar', 'Sethji, "Aaje rokda, kaale udhar" yaad chhe ne? 😉', 'Pending Jama-Udhar is piling up! Export a crisp PDF statement and send a gentle reminder right now.'],
-        ['Pending Udhar', 'Vasooli time! Maal gaya, paisa kab aayega? 💸', 'Check your top pending Gold, Silver & Cash receivables on KITAAB before the customer forgets.'],
-        ['Pending Udhar', 'Khaali vaada nahi, pakka hisaab! 🤝', 'Turn "ek-do din mein bhejta hoon" into instant settlement—share customer ledger summaries in 2 taps.'],
-        ['Daily Opening & Closing', 'Jai Jinendra / Ram Ram Sethji! Dukaan khuli? 🙏✨', 'Start your day with Shubh Labh—check yesterday’s closing fine weight and live net balances first.'],
-        ['Daily Opening & Closing', 'Shutter down karne se pehle ek last check! 🔒', 'Aaj ka poora Sona-Chandi aur Cash hisaab match hua? Close your counter stress-free with KITAAB.'],
-        ['Daily Opening & Closing', 'Dhandho jor-shor ma, par entry baaki? ⚖️', 'Counter rush over? Log today’s Gross & Fine weight entries before heading home for dinner.'],
-        ['Daily Opening & Closing', 'Subah ka pehla customer = Shubh Labh ✨', 'Agarbatti jalayi? Check! KITAAB khola? Let’s track today\'s sona-chandi like a pro.'],
-        ['Cloud Backup & Safety', 'Lal chopda (red diary) ka zamana gaya, Sethji! 📕➡️☁️', 'Chai gire ya phone badle, aapka ek-ek gram ka hisaab KITAAB cloud par 100% safe hai.'],
-        ['Cloud Backup & Safety', 'Tijori ke baad sabse safe jagah 🔐', 'Passcode lock + automatic cloud sync—your bullion and customer khata is guarded 24/7.'],
-        ['Cloud Backup & Safety', 'Internet slow? Dhandho nahi rukega! 📶', 'Keep adding entries offline at the counter—KITAAB syncs everything automatically the second network returns.'],
-        ['Inactive Win-Back', 'Sethji, itne din bina hisaab ke kaise chal raha hai? 🤔', 'Your KITAAB misses you! Come back and check your net Gold, Silver & Cash balances in seconds.'],
-        ['Inactive Win-Back', 'Kahi wapas calculator aur rough paper par toh nahi aa gaye? 👀', 'Ditch the manual headache—log back into KITAAB and manage your entire shop like a smart vyapari.'],
-        ['Inactive Win-Back', 'Aapka khata aapko yaad kar raha hai, Sethji! 💛', 'It’s been a while! Open KITAAB today and keep every tola and rupee accounted for.'],
-      ];
-      for (const [category, title, body] of seeds) {
+    const seeds = [
+      ['Pending Udhar', 'Sona chandi toh okay, par hisaab? 👀', 'Your Jama–Udhar ledger is waiting—settle it before "kal aana" becomes a permanent habit.'],
+      ['Pending Udhar', 'Sethji, "Aaje rokda, kaale udhar" yaad chhe ne? 😉', 'Pending Jama-Udhar is piling up! Export a crisp PDF statement and send a gentle reminder right now.'],
+      ['Pending Udhar', 'Vasooli time! Maal gaya, paisa kab aayega? 💸', 'Check your top pending Gold, Silver & Cash receivables on KITAAB before the customer forgets.'],
+      ['Pending Udhar', 'Khaali vaada nahi, pakka hisaab! 🤝', 'Turn "ek-do din mein bhejta hoon" into instant settlement—share customer ledger summaries in 2 taps.'],
+      ['Daily Opening & Closing', 'Jai Jinendra / Ram Ram Sethji! Dukaan khuli? 🙏✨', 'Start your day with Shubh Labh—check yesterday’s closing fine weight and live net balances first.'],
+      ['Daily Opening & Closing', 'Shutter down karne se pehle ek last check! 🔒', 'Aaj ka poora Sona-Chandi aur Cash hisaab match hua? Close your counter stress-free with KITAAB.'],
+      ['Daily Opening & Closing', 'Dhandho jor-shor ma, par entry baaki? ⚖️', 'Counter rush over? Log today’s Gross & Fine weight entries before heading home for dinner.'],
+      ['Daily Opening & Closing', 'Subah ka pehla customer = Shubh Labh ✨', 'Agarbatti jalayi? Check! KITAAB khola? Let’s track today\'s sona-chandi like a pro.'],
+      ['Cloud Backup & Safety', 'Lal chopda (red diary) ka zamana gaya, Sethji! 📕➡️☁️', 'Chai gire ya phone badle, aapka ek-ek gram ka hisaab KITAAB cloud par 100% safe hai.'],
+      ['Cloud Backup & Safety', 'Tijori ke baad sabse safe jagah 🔐', 'Passcode lock + automatic cloud sync—your bullion and customer khata is guarded 24/7.'],
+      ['Cloud Backup & Safety', 'Internet slow? Dhandho nahi rukega! 📶', 'Keep adding entries offline at the counter—KITAAB syncs everything automatically the second network returns.'],
+      ['Inactive Win-Back', 'Sethji, itne din bina hisaab ke kaise chal raha hai? 🤔', 'Your KITAAB misses you! Come back and check your net Gold, Silver & Cash balances in seconds.'],
+      ['Inactive Win-Back', 'Kahi wapas calculator aur rough paper par toh nahi aa gaye? 👀', 'Ditch the manual headache—log back into KITAAB and manage your entire shop like a smart vyapari.'],
+      ['Inactive Win-Back', 'Aapka khata aapko yaad kar raha hai, Sethji! 💛', 'It’s been a while! Open KITAAB today and keep every tola and rupee accounted for.'],
+      ['Gujarati (ગુજરાતી)', 'શેઠજી, "આજે રોકડા, કાલે ઉધાર" યાદ છે ને? 😉', 'બાકી જમા-ઉધાર વધી રહ્યા છે! 2 ટેપમાં ચોખ્ખું સ્ટેટમેન્ટ મોકલો અને ઉઘરાણી પૂરી કરો.'],
+      ['Gujarati (ગુજરાતી)', 'માલ ગયો, પણ પૈસા ક્યારે આવશે? 💸', 'ગ્રાહક ભૂલી જાય તે પહેલાં KITAAB પર સોનું, ચાંદી અને રોકડની બાકી રકમ તપાસો.'],
+      ['Gujarati (ગુજરાતી)', 'જય જિનેન્દ્ર / જય શ્રી કૃષ્ણ શેઠજી! દુકાન ખુલી? 🙏✨', 'શુભ લાભ સાથે દિવસની શરૂઆત કરો—કાલનું ક્લોઝિંગ ફાઈન વજન અને નેટ બેલેન્સ જોઈ લો.'],
+      ['Gujarati (ગુજરાતી)', 'શટર પાડતા પહેલા એક છેલ્લી નજર! 🔒', 'આજના સોના-ચાંદી અને રોકડનો પૂરો હિસાબ મળી ગયો? KITAAB સાથે નિશ્ચિંત થઈને ઘરે જાઓ.'],
+      ['Gujarati (ગુજરાતી)', 'લાલ ચોપડાનો જમાનો ગયો, શેઠજી! 📕➡️☁️', 'ચા ઢોળાય કે ફોન બદલાય, તમારો એક-એક ગ્રામનો હિસાબ KITAAB ક્લાઉડ પર 100% સુરક્ષિત છે.'],
+      ['Gujarati (ગુજરાતી)', 'તિજોરી પછી સૌથી સુરક્ષિત જગ્યા 🔐', 'પાસકોડ લોક અને ઓટોમેટિક ક્લાઉડ સિંક—તમારો વેપાર અને ખાતાવહી 24/7 સુરક્ષિત.'],
+      ['Gujarati (ગુજરાતી)', 'શેઠજી, આટલા દિવસ હિસાબ વગર કેમ ચાલે છે? 🤔', 'તમારું KITAAB તમને યાદ કરે છે! પાછા આવો અને સેકન્ડોમાં નેટ બેલેન્સ તપાસો.'],
+      ['Gujarati (ગુજરાતી)', 'ફરી પાછા કેલ્ક્યુલેટર અને કાચી ચિઠ્ઠી પર તો નથી આવી ગયા ને? 👀', 'માથાકૂટ છોડો—KITAAB ખોલો અને સ્માર્ટ વેપારીની જેમ આખી દુકાનનો હિસાબ રાખો.'],
+      ['Marwari (मारवाड़ी)', 'सेठजी, "आज नकद, काल उधार" याद है नी? 😉', 'बाकी जमा-उधार बढ़ रह्यो है! 2 टैप में साफ स्टेटमेंट भेजो अर उगाही पूरी करो।'],
+      ['Marwari (मारवाड़ी)', 'माल तो गयो, पण पइसा कद आसी? 💸', 'ग्राहक भूल जावे उण सूं पेलां KITAAB पर सोनो, चांदी अर रोकड़ रो बाकी हिसाब देख ल्यो।'],
+      ['Marwari (मारवाड़ी)', 'राम राम / जय जिनेन्द्र सेठजी! दुकान खुली काई? 🙏✨', 'शुभ लाभ सागे दिन री शुरुआत करो—काल रो क्लोजिंग फाइन वजन अर नेट बैलेंस चेक कर ल्यो।'],
+      ['Marwari (मारवाड़ी)', 'शटर बंद करण सूं पेलां एक आखरी नजर! 🔒', 'आज रा सोना-चांदी अर रोकड़ रो पूरो हिसाब मिल गयो? KITAAB सागे बेफिक्र होर घर जाओ।'],
+      ['Marwari (मारवाड़ी)', 'लाल बही-खाता रो जमानो गयो, सेठजी! 📕➡️☁️', 'चाय ढुळे या फोन बदले, थारो एक-एक ग्राम रो हिसाब KITAAB क्लाउड पर 100% महफूज है।'],
+      ['Marwari (मारवाड़ी)', 'तिजोरी रे बाद सबसूं सुरक्षित जगह 🔐', 'पासकोड लॉक अर ऑटोमैटिक क्लाउड सिंक—थारो व्यापार अर बही-खातो 24/7 सुरक्षित।'],
+      ['Marwari (मारवाड़ी)', 'सेठजी, इत्ता दिन बिना हिसाब रे कियां चाल रह्यो है? 🤔', 'थारो KITAAB थानै याद कर रह्यो है! पाछा आओ अर सेकेंडां में नेट बैलेंस देखो।'],
+      ['Marwari (मारवाड़ी)', 'पाछा कैलकुलेटर अर कच्ची पर्ची पर तो नी आ गया नी? 👀', 'झंझट छोड़ो—KITAAB खोलो अर स्मार्ट व्यापारी ज्यूं पूरी दुकान रो हिसाब राखो।'],
+    ];
+    const existingRes = await client.query('SELECT title FROM kitaab.notification_presets');
+    const existingTitles = new Set(existingRes.rows.map((r) => r.title));
+    for (const [category, title, body] of seeds) {
+      if (!existingTitles.has(title)) {
         await client.query(
           'INSERT INTO kitaab.notification_presets (category, title, body) VALUES ($1, $2, $3)',
           [category, title, body]
