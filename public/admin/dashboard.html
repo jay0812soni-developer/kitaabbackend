@@ -295,6 +295,7 @@
             <option value="Festival: Akshaya Tritiya">Category: Festival: Akshaya Tritiya</option>
             <option value="Festival: Dhanteras">Category: Festival: Dhanteras</option>
             <option value="Festival: Pushya Nakshatra">Category: Festival: Pushya Nakshatra</option>
+            <option value="Onboarding Drip (Day 0–6)">Category: Onboarding Drip (Day 0–6)</option>
           </select>
           <input id="pushJid" type="number" placeholder="Jeweller ID (blank = All)" style="max-width:190px" />
         </div>
@@ -311,6 +312,13 @@
         </div>
       </form>
       <p id="pushMsg" class="muted" style="margin-top:8px"></p>
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+        <div>
+          <strong style="font-size:13px;color:var(--ink)">7-Day Automated Onboarding Drip (IST)</strong>
+          <div id="dripSummary" class="muted" style="font-size:12px;margin-top:2px">Loading drip delivery stats…</div>
+        </div>
+        <button type="button" id="btnRunDrip" style="width:auto;padding:7px 14px;font-size:12px;background:var(--cream);color:var(--ink);border:1px solid var(--line)">Run Drip Sweep Now</button>
+      </div>
     </section>
 
     <section class="panel">
@@ -962,9 +970,34 @@
     let _presets = [];
     let _activePresetCat = 'All';
 
+    async function loadDripStats() {
+      const el = document.getElementById('dripSummary');
+      if (!el) return;
+      try {
+        const res = await Admin.api('GET', '/api/admin/onboarding-drip');
+        const parts = (res.steps || []).map((s) => `Day ${s.dayOffset}: ${s.sent} sent`);
+        el.textContent = parts.length ? parts.join(' • ') : 'Active (auto-runs every 5 mins)';
+      } catch (ex) {
+        el.textContent = ex.message;
+      }
+    }
+
+    document.getElementById('btnRunDrip')?.addEventListener('click', async () => {
+      const el = document.getElementById('dripSummary');
+      if (el) el.textContent = 'Running 7-day drip sweep…';
+      try {
+        const res = await Admin.api('POST', '/api/admin/onboarding-drip/run');
+        await loadDripStats();
+        if (el) el.textContent = `Sweep complete (${res.sent || 0} newly queued). ` + el.textContent;
+      } catch (ex) {
+        if (el) el.textContent = ex.message;
+      }
+    });
+
     async function loadNotificationPresets() {
       const box = document.getElementById('presetList');
       if (!box) return;
+      loadDripStats();
       try {
         const res = await Admin.api('GET', '/api/admin/notification-presets');
         _presets = res.presets || [];

@@ -194,6 +194,16 @@ export async function ensureSchemaExtras() {
       ADD COLUMN IF NOT EXISTS phone_popup_message TEXT NOT NULL DEFAULT 'Please enter your 10-digit mobile number to secure your shop ledger and receive important updates.'
     `);
     await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.onboarding_drip_logs (
+        id BIGSERIAL PRIMARY KEY,
+        jeweller_id BIGINT NOT NULL,
+        step_key VARCHAR(24) NOT NULL,
+        status VARCHAR(16) NOT NULL DEFAULT 'sent',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (jeweller_id, step_key)
+      )
+    `);
+    await client.query(`
       CREATE TABLE IF NOT EXISTS kitaab.notification_presets (
         id BIGSERIAL PRIMARY KEY,
         category VARCHAR(64) NOT NULL DEFAULT 'Custom',
@@ -245,6 +255,13 @@ export async function ensureSchemaExtras() {
       ['Festival: Pushya Nakshatra', 'Chopda Pujan se pehle digital khata 100% ready! 📕✨', 'Naye saal ka shubh aarambh KITAAB ke saath—har gram aur rupaye ka pakka hisaab cloud par safe.'],
       ['Festival: Pushya Nakshatra', 'પુષ્ય નક્ષત્રનું શુભ મુહૂર્ત આવી ગયું, શેઠજી! 🌟⚖️', 'દિવાળી પહેલા જૂની ઉઘરાણી પૂરી કરવી છે? બાકી જમા-ઉધાર લિસ્ટ જોઈને તરત રિમાઇન્ડર મોકલો!'],
       ['Festival: Pushya Nakshatra', 'पुष्य नक्षत्र रो शुभ मुहूर्त आ गयो, सेठजी! 🌟⚖️', 'दीपावली सूं पेलां पुराणी उगाही पूरी करणी है? बाकी जमा-उधार लिस्ट देखर तुरंत रिमाइंडर भेजो!'],
+      ['Onboarding Drip (Day 0–6)', 'Shubh aarambh, Sethji! 🙏✨', 'Dukaan ka digital khata ready hai—apne pehle grahak ki Gold, Silver ya Cash entry daal kar shuruat karein!'],
+      ['Onboarding Drip (Day 0–6)', 'Subah ka pehla sauda = Pakka hisaab ⚖️', 'Gross weight ho ya Fine weight, calculator chhodo aur KITAAB par 5 second mein net balance dekho!'],
+      ['Onboarding Drip (Day 0–6)', '"Kal bhejta hoon" ka pakka ilaaj 💸', 'Kisi bhi grahak ka khata kholo aur 2 tap mein clean PDF statement WhatsApp par bhej kar udhari clear karo.'],
+      ['Onboarding Drip (Day 0–6)', 'Dukaan ke andar network kamzor hai? 📶', 'Koi tension nahi, Sethji! KITAAB offline bhi entries save karta hai aur internet aate hi auto-sync kar deta hai.'],
+      ['Onboarding Drip (Day 0–6)', 'Chai gire ya phone badle, hisaab 100% safe! ☁️🔐', 'Aapka poora khata cloud par surakshit hai. Extra safety ke liye apna 6-digit passcode lock zaroor set karein!'],
+      ['Onboarding Drip (Day 0–6)', 'Shutter down karne se pehle 10-second check 🔒', 'Aaj kitna Sona, Chandi aur Cash Jama-Udhar hua? Poori dukaan ka live net balance ek hi screen par dekhein.'],
+      ['Onboarding Drip (Day 0–6)', 'Sethji, lal diary ka moh abhi tak nahi chhuta? 📕👀', 'Ek hafta ho gaya! Aaj ke saare saude KITAAB mein daalein aur bina kisi calculation error ke dhandha chalayein.'],
     ];
     const existingRes = await client.query('SELECT title FROM kitaab.notification_presets');
     const existingTitles = new Set(existingRes.rows.map((r) => r.title));

@@ -8,6 +8,7 @@ import {
 } from '../auth.js';
 import { config } from '../config.js';
 import { pool, query, queryResult } from '../db.js';
+import { DRIP_STEPS, runOnboardingDripSweep } from '../onboardingDrip.js';
 import { cacheDel, cacheDelPrefix, redisPing } from '../redis.js';
 
 export const adminRouter = Router();
@@ -1022,5 +1023,41 @@ adminRouter.delete('/notification-presets/:id', requireAdmin, async (req, res) =
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Failed to delete preset' });
+  }
+});
+
+adminRouter.get('/onboarding-drip', requireAdmin, async (_req, res) => {
+  try {
+    const counts = await query(`
+      SELECT step_key, status, COUNT(*)::int AS total
+      FROM kitaab.onboarding_drip_logs
+      GROUP BY step_key, status
+    `);
+    const map = {};
+    for (const r of counts) {
+      if (!map[r.step_key]) map[r.step_key] = { sent: 0, skipped: 0 };
+      map[r.step_key][r.status] = r.total;
+    }
+    const steps = DRIP_STEPS.map((s) => ({
+      key: s.key,
+      dayOffset: s.dayOffset,
+      title: s.title,
+      sent: map[s.key]?.sent || 0,
+      skipped: map[s.key]?.skipped || 0,
+    }));
+    return res.json({ status: 'success', steps });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to load drip stats' });
+  }
+});
+
+adminRouter.post('/onboarding-drip/run', requireAdmin, async (_req, res) => {
+  try {
+    const result = await runOnboardingDripSweep();
+    return res.json({ status: 'success', ...result });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to run onboarding drip sweep' });
   }
 });
