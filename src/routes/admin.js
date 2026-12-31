@@ -8,6 +8,7 @@ import {
 } from '../auth.js';
 import { config } from '../config.js';
 import { getDualDbHealth, pool, query, queryResult, setActiveDbRole } from '../db.js';
+import { getMirrorStatus, runPrimaryToFallbackSync } from '../dbMirror.js';
 import { reportAdminIncident } from '../adminAlerts.js';
 import { DRIP_STEPS, runOnboardingDripSweep } from '../onboardingDrip.js';
 import { getVapidPublicKey, sendWebPushToJeweller } from '../webPush.js';
@@ -1071,11 +1072,25 @@ adminRouter.post('/onboarding-drip/run', requireAdmin, async (_req, res) => {
 
 adminRouter.get('/db-health', requireAdmin, async (_req, res) => {
   try {
-    const [health, redisOk] = await Promise.all([getDualDbHealth(), redisPing()]);
-    return res.json({ status: 'success', redis_connected: redisOk, ...health });
+    const [health, redisOk, mirror] = await Promise.all([
+      getDualDbHealth(),
+      redisPing(),
+      getMirrorStatus(),
+    ]);
+    return res.json({ status: 'success', redis_connected: redisOk, mirror, ...health });
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Failed to inspect DB health' });
+  }
+});
+
+adminRouter.post('/db-mirror/sync', requireAdmin, async (_req, res) => {
+  try {
+    const result = await runPrimaryToFallbackSync({ full: true });
+    return res.json({ status: 'success', ...result });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to mirror database' });
   }
 });
 

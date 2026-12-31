@@ -8,6 +8,7 @@ import { ensureSchemaExtras } from './schemaExtras.js';
 import { startOnboardingDripScheduler } from './onboardingDrip.js';
 import { startBehavioralTriggerScheduler } from './behavioralTriggers.js';
 import { reportAdminIncident, startHealthMonitor } from './adminAlerts.js';
+import { startDbMirrorScheduler } from './dbMirror.js';
 import { pool } from './db.js';
 import { cacheGet, cacheSet, redisPing } from './redis.js';
 import { signupQueue } from './queue.js';
@@ -187,6 +188,7 @@ async function boot() {
   startOnboardingDripScheduler();
   startBehavioralTriggerScheduler();
   startHealthMonitor();
+  startDbMirrorScheduler();
 }
 
 process.on('unhandledRejection', (reason) => {

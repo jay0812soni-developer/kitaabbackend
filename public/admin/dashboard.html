@@ -227,6 +227,7 @@
       <div class="row">
         <h2>Dual Database Health &amp; TiDB Cloud Failover</h2>
         <div class="row-actions">
+          <button type="button" class="ghost" id="btnSyncMirror">Sync Primary → Fallback</button>
           <button type="button" class="ghost" id="btnTestIncident">Send Test Alert</button>
           <button type="button" class="ghost" id="btnSwitchPrimary">Use Primary</button>
           <button type="button" class="ghost" id="btnSwitchFallback">Use Fallback</button>
@@ -1021,7 +1022,10 @@
       if (!sum || !box) return;
       try {
         const d = await Admin.api('GET', '/api/admin/db-health');
-        sum.textContent = `Active DB: ${String(d.active_role || 'primary').toUpperCase()} • Redis: ${d.redis_connected ? 'Connected' : 'Disconnected'} • Fallback Configured: ${d.failover_configured ? 'Yes' : 'No'}`;
+        const mirrorTxt = d.mirror?.syncedAt
+          ? `Last Mirror: ${new Date(d.mirror.syncedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`
+          : 'Mirror: Pending';
+        sum.textContent = `Active DB: ${String(d.active_role || 'primary').toUpperCase()} • Redis: ${d.redis_connected ? 'Connected' : 'Disconnected'} • Fallback: ${d.failover_configured ? 'Yes' : 'No'} • ${mirrorTxt}`;
         const renderDbCard = (db, isActive) => {
           const pct = Math.min(100, Number(db.used_pct || 0));
           const barColor = pct >= 90 ? 'var(--udhar)' : pct >= 75 ? 'var(--brass)' : 'var(--jama)';
@@ -1074,6 +1078,24 @@
         tbody.innerHTML = `<tr><td colspan="4" class="error">${Admin.escape(ex.message)}</td></tr>`;
       }
     }
+
+    document.getElementById('btnSyncMirror')?.addEventListener('click', async () => {
+      const sum = document.getElementById('dualDbSummary');
+      if (sum) sum.textContent = 'Mirroring Primary DB → Fallback TiDB Cloud…';
+      try {
+        const res = await Admin.api('POST', '/api/admin/db-mirror/sync');
+        await loadDualDbHealth();
+        if (res.skipped) {
+          alert(`Mirror skipped: ${res.reason}`);
+        } else if (res.error) {
+          alert(`Mirror error: ${res.error}`);
+        } else {
+          alert('Primary → Fallback sync completed!');
+        }
+      } catch (ex) {
+        alert(ex.message);
+      }
+    });
 
     document.getElementById('btnSwitchPrimary')?.addEventListener('click', async () => {
       if (!confirm('Switch active traffic to PRIMARY database?')) return;
