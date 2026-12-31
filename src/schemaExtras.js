@@ -233,6 +233,18 @@ export async function ensureSchemaExtras() {
       ['Marwari (मारवाड़ी)', 'तिजोरी रे बाद सबसूं सुरक्षित जगह 🔐', 'पासकोड लॉक अर ऑटोमैटिक क्लाउड सिंक—थारो व्यापार अर बही-खातो 24/7 सुरक्षित।'],
       ['Marwari (मारवाड़ी)', 'सेठजी, इत्ता दिन बिना हिसाब रे कियां चाल रह्यो है? 🤔', 'थारो KITAAB थानै याद कर रह्यो है! पाछा आओ अर सेकेंडां में नेट बैलेंस देखो।'],
       ['Marwari (मारवाड़ी)', 'पाछा कैलकुलेटर अर कच्ची पर्ची पर तो नी आ गया नी? 👀', 'झंझट छोड़ो—KITAAB खोलो अर स्मार्ट व्यापारी ज्यूं पूरी दुकान रो हिसाब राखो।'],
+      ['Festival: Akshaya Tritiya', 'Akha Teej ka rush shuru! Counter full hai? ✨🪙', 'Grahak ko wait mat karao—Gross & Fine weight entry 5 second mein log karo aur Shubh Labh badhao!'],
+      ['Festival: Akshaya Tritiya', 'Sona kharidne ki bheed, par hisaab 100% clear! 🚀', 'Network slow ho toh bhi no tension—KITAAB offline queue mein saari entries safe rakhta hai.'],
+      ['Festival: Akshaya Tritiya', 'અખા ત્રીજની શુભકામના શેઠજી! કાઉન્ટર પર ભીડ જામી? ✨🪙', 'ગ્રાહકને રાહ ન જોવડાવો—સોના-ચાંદીનું ફાઈન વજન અને રોકડ હિસાબ 5 સેકન્ડમાં નોંધો!'],
+      ['Festival: Akshaya Tritiya', 'आखा तीज री घणी शुभकामना सेठजी! दुकान में भीड़ जामी? ✨🪙', 'ग्राहक ने इंतजार मत कराओ—सोनो-चांदी रो फाइन वजन अर रोकड़ हिसाब 5 सेकेंड में दर्ज करो!'],
+      ['Festival: Dhanteras', 'Dhanteras pe Laxmi ji ka aagman, aur hisaab superfast! 🪔💰', 'Aaj record tod bikri hogi—har grahak ko 2 tap mein clean PDF statement WhatsApp par bhejo.'],
+      ['Festival: Dhanteras', 'Dhanteras ka counter close karne se pehle ek tap! 🔒✨', 'Aaj kitna Gold, Silver aur Cash Jama hua? Live net balance dekho aur chain se Diwali manao.'],
+      ['Festival: Dhanteras', 'ધનતેરસ પર લક્ષ્મીજીની કૃપા, અને હિસાબ સુપરફાસ્ટ! 🪔💰', 'આજે રેકોર્ડબ્રેક વેચાણ થશે—દરેક ગ્રાહકને 2 ટેપમાં ચોખ્ખું સ્ટેટમેન્ટ WhatsApp પર મોકલો.'],
+      ['Festival: Dhanteras', 'धनतेरस माथे लक्ष्मीजी री कृपा, अर हिसाब सुपरफास्ट! 🪔💰', 'आज रिकॉर्ड तोड़ बिक्री होसी—हर ग्राहक ने 2 टैप में साफ स्टेटमेंट WhatsApp पर भेजो।'],
+      ['Festival: Pushya Nakshatra', 'Pushya Nakshatra ka shubh muhurat aa gaya, Sethji! 🌟⚖️', 'Diwali se pehle purani udhari clear karni hai? Pending Jama-Udhar list check karke reminder bhejo!'],
+      ['Festival: Pushya Nakshatra', 'Chopda Pujan se pehle digital khata 100% ready! 📕✨', 'Naye saal ka shubh aarambh KITAAB ke saath—har gram aur rupaye ka pakka hisaab cloud par safe.'],
+      ['Festival: Pushya Nakshatra', 'પુષ્ય નક્ષત્રનું શુભ મુહૂર્ત આવી ગયું, શેઠજી! 🌟⚖️', 'દિવાળી પહેલા જૂની ઉઘરાણી પૂરી કરવી છે? બાકી જમા-ઉધાર લિસ્ટ જોઈને તરત રિમાઇન્ડર મોકલો!'],
+      ['Festival: Pushya Nakshatra', 'पुष्य नक्षत्र रो शुभ मुहूर्त आ गयो, सेठजी! 🌟⚖️', 'दीपावली सूं पेलां पुराणी उगाही पूरी करणी है? बाकी जमा-उधार लिस्ट देखर तुरंत रिमाइंडर भेजो!'],
     ];
     const existingRes = await client.query('SELECT title FROM kitaab.notification_presets');
     const existingTitles = new Set(existingRes.rows.map((r) => r.title));
