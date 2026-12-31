@@ -155,8 +155,38 @@ authRouter.post('/login', async (req, res) => {
        FROM kitaab.jewellers WHERE LOWER(name) = LOWER(?) LIMIT 1`,
       [name]
     );
+    const failKey = `kitaab:login_fail:${name.toLowerCase()}`;
+    const failCount = Number((await cacheGet(failKey)) || 0);
+    if (failCount >= 5) {
+      return res.status(429).json({
+        status: 'error',
+        message: 'Too many failed PIN attempts. Account locked for 15 minutes.',
+      });
+    }
     if (!rows.length || !(await verifyPasscode(passcode, rows[0].passcode_hash))) {
+      await cacheSet(failKey, failCount + 1, 15 * 60);
+      if (rows.length) {
+        await logAudit(req, {
+          actorType: 'jeweller',
+          actorId: rows[0].id,
+          actorName: rows[0].name,
+          action: failCount + 1 >= 5 ? 'LOGIN_LOCKED' : 'LOGIN_FAILED',
+          entityType: 'jeweller',
+          entityId: rows[0].id,
+        }).catch(() => {});
+      }
       return res.status(401).json({ status: 'error', message: 'Invalid name or passcode' });
+    }
+    if (failCount > 0) {
+      await cacheDel(failKey);
+    }
+    // Auto-upgrade any legacy non-bcrypt passcode to bcrypt on successful login
+    if (rows[0].passcode_hash && !rows[0].passcode_hash.startsWith('$2')) {
+      const upgradedHash = await hashPasscode(passcode);
+      await query('UPDATE kitaab.jewellers SET passcode_hash = ? WHERE id = ?', [
+        upgradedHash,
+        rows[0].id,
+      ]).catch(() => {});
     }
     const token = signJewellerToken(rows[0]);
     const needsSecurity = !rows[0].security_answer;
