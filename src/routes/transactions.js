@@ -4,6 +4,7 @@ import { logAudit } from '../audit.js';
 import { requireJeweller } from '../auth.js';
 import { pool, query, queryResult } from '../db.js';
 import { createJob, updateJob } from '../jobs.js';
+import { onTransactionCreated } from '../behavioralTriggers.js';
 import { parseStatementPdf } from '../pdfImport.js';
 import { cacheDel, cacheDelPrefix, cacheGet, cacheSet } from '../redis.js';
 import { importLimiter } from '../security.js';
@@ -216,6 +217,11 @@ transactionsRouter.post('/', async (req, res) => {
       entityId: result.rows[0].id,
       details: { customer_id: customerId, type, category, amount, fine, weight, remark },
     });
+    onTransactionCreated({
+      jewellerId: req.jeweller.sub,
+      customerId,
+      transaction: result.rows[0],
+    }).catch(() => {});
     return res.status(201).json({ status: 'success', transaction: result.rows[0] });
   } catch (e) {
     console.error(e);

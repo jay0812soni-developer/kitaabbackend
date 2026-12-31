@@ -204,6 +204,20 @@ export async function ensureSchemaExtras() {
       )
     `);
     await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.behavioral_trigger_logs (
+        id BIGSERIAL PRIMARY KEY,
+        jeweller_id BIGINT NOT NULL,
+        trigger_key VARCHAR(48) NOT NULL,
+        title VARCHAR(180) NOT NULL,
+        body TEXT NOT NULL,
+        status VARCHAR(16) NOT NULL DEFAULT 'pending',
+        deliver_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        sent_at TIMESTAMPTZ DEFAULT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (jeweller_id, trigger_key)
+      )
+    `);
+    await client.query(`
       CREATE TABLE IF NOT EXISTS kitaab.notification_presets (
         id BIGSERIAL PRIMARY KEY,
         category VARCHAR(64) NOT NULL DEFAULT 'Custom',
@@ -262,6 +276,17 @@ export async function ensureSchemaExtras() {
       ['Onboarding Drip (Day 0–6)', 'Chai gire ya phone badle, hisaab 100% safe! ☁️🔐', 'Aapka poora khata cloud par surakshit hai. Extra safety ke liye apna 6-digit passcode lock zaroor set karein!'],
       ['Onboarding Drip (Day 0–6)', 'Shutter down karne se pehle 10-second check 🔒', 'Aaj kitna Sona, Chandi aur Cash Jama-Udhar hua? Poori dukaan ka live net balance ek hi screen par dekhein.'],
       ['Onboarding Drip (Day 0–6)', 'Sethji, lal diary ka moh abhi tak nahi chhuta? 📕👀', 'Ek hafta ho gaya! Aaj ke saare saude KITAAB mein daalein aur bina kisi calculation error ke dhandha chalayein.'],
+      ['Behavioral Triggers', 'Pehla kadam, pakka hisaab! 🎉⚖️', 'Badhai ho Sethji! Aapki pehli entry cloud par safe hai. Ab har sauda bas 5 second ka khel hai.'],
+      ['Behavioral Triggers', '10 entries pure! Calculator ko chhutti dein? 🧮👋', 'Aapne 10 saude bina kisi jhanjhat ke record kar liye hain. Apni poori dukaan ka live net balance check karein!'],
+      ['Behavioral Triggers', '50 Not Out, Sethji! Century ki taiyari? 🏏🪙', '50 transactions cloud par 100% surakshit! KITAAB ab aapki dukaan ka asli digital munim ban chuka hai.'],
+      ['Behavioral Triggers', '100 Saude = 100% Bharosa! 🏆✨', 'Aap KITAAB ke top smart vyapariyon mein shaamil ho gaye hain. Apne hisaab ka summary statement export karke dekhein!'],
+      ['Behavioral Triggers', 'Wah Sethji! Ekdum pro level vasooli 📲💸', 'Pehla PDF statement share ho gaya! Clean hisaab dekh kar ab grahak bhi time par payment karega.'],
+      ['Behavioral Triggers', 'Network wapas aaya, aur aapka hisaab bhi sync ho gaya! 📶✅', 'Offline mein daali gayi saari Gold, Silver aur Cash entries ab cloud par 100% safe hain.'],
+      ['Behavioral Triggers', 'Bada sauda, pakka record! 🤝💎', 'Badi Udhar entry safe ho gayi hai. Grahak ko confirmation ke liye turant WhatsApp par statement bhejein?'],
+      ['Behavioral Triggers', 'Tijori khuli toh nahi chhodte na, Sethji? 🔐👀', 'Aapke khate mein entries badh rahi hain—apne hisaab ko surakshit rakhne ke liye security recovery abhi set karein.'],
+      ['Behavioral Triggers', 'Hisaab barabar, tension khatam! 🤝✨', 'Is grahak ka Jama-Udhar 0 ho gaya hai. Ek "No Dues" summary bhej kar rishta aur pakka karein!'],
+      ['Behavioral Triggers', 'Grahak ka naam likh liya, par sauda baaki hai? ✍️', 'Bas 10 second aur—is grahak ki pehli Jama ya Udhar entry daal kar khata shuru karein!'],
+      ['Behavioral Triggers', 'Statement ban gaya, par bheja nahi? 📤', 'Ek tap aur, Sethji! WhatsApp par statement bhej dein taaki payment reminder mein deri na ho.'],
     ];
     const existingRes = await client.query('SELECT title FROM kitaab.notification_presets');
     const existingTitles = new Set(existingRes.rows.map((r) => r.title));

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { Router } from 'express';
 import { requireJeweller } from '../auth.js';
+import { onStatementShared } from '../behavioralTriggers.js';
 import { query } from '../db.js';
 
 export const shareRouter = Router();
@@ -87,6 +88,7 @@ shareRouter.post('/share', requireJeweller, async (req, res) => {
       );
     }
 
+    onStatementShared(jewellerId).catch(() => {});
     return res.json({
       status: 'success',
       token,

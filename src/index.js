@@ -6,6 +6,7 @@ import { config, missingCriticalEnv } from './config.js';
 import { ensureAdminSeeded } from './auth.js';
 import { ensureSchemaExtras } from './schemaExtras.js';
 import { startOnboardingDripScheduler } from './onboardingDrip.js';
+import { startBehavioralTriggerScheduler } from './behavioralTriggers.js';
 import { pool } from './db.js';
 import { cacheGet, cacheSet, redisPing } from './redis.js';
 import { signupQueue } from './queue.js';
@@ -176,6 +177,7 @@ async function boot() {
     console.log(`Kitaab API 1.0.1 on :${config.port}`);
   });
   startOnboardingDripScheduler();
+  startBehavioralTriggerScheduler();
 }
 
 boot();
