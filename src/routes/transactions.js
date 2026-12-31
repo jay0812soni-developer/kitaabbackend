@@ -53,7 +53,7 @@ transactionsRouter.get('/bootstrap', async (req, res) => {
     if (!payload) {
       const [customers, transactions, notifRows] = await Promise.all([
         query(
-          'SELECT id, name, created_at FROM kitaab.customers WHERE jeweller_id = ? ORDER BY name ASC',
+          'SELECT id, name, phone, created_at FROM kitaab.customers WHERE jeweller_id = ? ORDER BY name ASC',
           [jid]
         ),
         query(

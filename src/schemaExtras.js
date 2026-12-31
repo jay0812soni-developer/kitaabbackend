@@ -143,6 +143,40 @@ export async function ensureSchemaExtras() {
       CREATE UNIQUE INDEX IF NOT EXISTS idx_google_leads_email
       ON kitaab.google_leads (LOWER(email))
     `);
+    await client.query(`
+      ALTER TABLE kitaab.jewellers
+      ADD COLUMN IF NOT EXISTS phone VARCHAR(20) NOT NULL DEFAULT ''
+    `);
+    await client.query(`
+      ALTER TABLE kitaab.customers
+      ADD COLUMN IF NOT EXISTS phone VARCHAR(20) NOT NULL DEFAULT ''
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_jewellers_phone
+      ON kitaab.jewellers (phone)
+      WHERE phone <> ''
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_customers_phone
+      ON kitaab.customers (phone)
+      WHERE phone <> ''
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.shared_links (
+        id BIGSERIAL PRIMARY KEY,
+        token VARCHAR(48) NOT NULL UNIQUE,
+        jeweller_id BIGINT NOT NULL,
+        customer_id BIGINT NOT NULL,
+        transaction_id BIGINT DEFAULT NULL,
+        scope VARCHAR(16) NOT NULL DEFAULT 'ledger',
+        view_count INT NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_shared_links_lookup
+      ON kitaab.shared_links (jeweller_id, customer_id, transaction_id)
+    `);
   } catch (e) {
     // TiDB / older PG may not support IF NOT EXISTS on ADD COLUMN
     try {

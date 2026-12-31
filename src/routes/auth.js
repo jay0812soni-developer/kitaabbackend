@@ -14,6 +14,12 @@ import { cacheDel, cacheGet, cacheSet } from '../redis.js';
 
 export const authRouter = Router();
 
+function normalizePhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length < 10) return '';
+  return digits.slice(-10);
+}
+
 function signResetToken(jewellerId) {
   return jwt.sign(
     { sub: jewellerId, role: 'reset' },
@@ -58,8 +64,12 @@ authRouter.post('/signup', async (req, res) => {
   try {
     const name = String(req.body.name || '').trim();
     const passcode = String(req.body.passcode || '');
+    const phone = normalizePhone(req.body.phone);
     if (!name || !passcode) {
       return res.status(400).json({ status: 'error', message: 'Name and passcode required' });
+    }
+    if (!phone) {
+      return res.status(400).json({ status: 'error', message: 'Valid 10-digit mobile number is required' });
     }
     if (!/^\d{6}$/.test(passcode)) {
       return res.status(400).json({ status: 'error', message: 'PIN must be exactly 6 digits' });
@@ -76,8 +86,8 @@ authRouter.post('/signup', async (req, res) => {
       }
       const hash = await hashPasscode(passcode);
       const result = await queryResult(
-        'INSERT INTO kitaab.jewellers (name, passcode_hash) VALUES (?, ?) RETURNING id, name',
-        [name, hash]
+        'INSERT INTO kitaab.jewellers (name, phone, passcode_hash) VALUES (?, ?, ?) RETURNING id, name, phone',
+        [name, phone, hash]
       );
       return result.rows[0];
     });
@@ -89,12 +99,14 @@ authRouter.post('/signup', async (req, res) => {
       action: 'SIGNUP',
       entityType: 'jeweller',
       entityId: created.id,
+      details: { phone },
     });
     const token = signJewellerToken(created);
     return res.status(201).json({
       status: 'success',
       jeweller_id: created.id,
       jeweller_name: created.name,
+      phone: created.phone,
       token,
       needs_security: true,
     });

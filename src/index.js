@@ -13,6 +13,7 @@ import { adminRouter } from './routes/admin.js';
 import { analyticsRouter } from './routes/analytics.js';
 import { customersRouter } from './routes/customers.js';
 import { notificationsRouter } from './routes/notifications.js';
+import { shareRouter } from './routes/share.js';
 import { transactionsRouter } from './routes/transactions.js';
 import { apiLimiter, authLimiter, adminLimiter, adminLoginLimiter, trackLimiter, securityHeaders } from './security.js';
 
@@ -131,6 +132,7 @@ app.get('/api/app/version', async (req, res) => {
 
 app.use('/api/auth', authRouter);
 app.use('/api', analyticsRouter);
+app.use('/api', shareRouter);
 app.use('/api/admin', adminLimiter, adminRouter);
 app.use('/api/customers', customersRouter);
 app.use('/api/transactions', transactionsRouter);

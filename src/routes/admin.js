@@ -118,7 +118,7 @@ adminRouter.get('/jewellers', requireAdmin, async (req, res) => {
     const to = req.query.to || null;
     const format = String(req.query.format || '').toLowerCase();
     let sql = `
-      SELECT j.id, j.name, j.created_at,
+      SELECT j.id, j.name, j.phone, j.created_at,
              (SELECT COUNT(*)::int FROM kitaab.customers c WHERE c.jeweller_id = j.id) AS customer_count,
              (SELECT COUNT(*)::int FROM kitaab.transactions t WHERE t.jeweller_id = j.id) AS transaction_count,
              (SELECT COALESCE(SUM(CASE WHEN t.type='jama' THEN t.amount ELSE -t.amount END),0)
@@ -153,7 +153,7 @@ adminRouter.get('/jewellers', requireAdmin, async (req, res) => {
     const rows = await query(sql, params);
 
     if (format === 'csv') {
-      const header = 'id,name,customers,transactions,net_amount,created_at';
+      const header = 'id,name,phone,customers,transactions,net_amount,created_at';
       const lines = rows.map((r) =>
         [
           r.id,
@@ -865,5 +865,43 @@ adminRouter.get('/leads', requireAdmin, async (req, res) => {
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Failed to load leads' });
+  }
+});
+
+adminRouter.get('/unregistered-numbers', requireAdmin, async (req, res) => {
+  try {
+    const format = String(req.query.format || '').toLowerCase();
+    const rows = await query(
+      `SELECT c.id, c.name AS customer_name, c.phone, j.name AS jeweller_name,
+              c.created_at,
+              to_char(c.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH12:MI AM') || ' IST' AS created_ist
+       FROM kitaab.customers c
+       JOIN kitaab.jewellers j ON j.id = c.jeweller_id
+       WHERE c.phone <> ''
+         AND c.phone NOT IN (SELECT phone FROM kitaab.jewellers WHERE phone <> '')
+       ORDER BY c.created_at DESC, c.id DESC
+       LIMIT 300`
+    );
+
+    if (format === 'csv') {
+      const header = 'id,customer_name,phone,added_by_jeweller,created_ist';
+      const lines = rows.map((r) =>
+        [
+          r.id,
+          `"${String(r.customer_name || '').replace(/"/g, '""')}"`,
+          `"${String(r.phone || '').replace(/"/g, '""')}"`,
+          `"${String(r.jeweller_name || '').replace(/"/g, '""')}"`,
+          `"${r.created_ist || ''}"`,
+        ].join(',')
+      );
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="kitaab-unregistered-numbers.csv"');
+      return res.send([header, ...lines].join('\n'));
+    }
+
+    return res.json({ status: 'success', numbers: rows });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to load unregistered numbers' });
   }
 });

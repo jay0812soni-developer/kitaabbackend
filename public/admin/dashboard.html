@@ -68,6 +68,7 @@
         <thead>
           <tr>
             <th>Name</th>
+            <th>Phone</th>
             <th>Customers</th>
             <th>Txns</th>
             <th>Net ₹</th>
@@ -134,6 +135,34 @@
           </thead>
           <tbody id="anLeadRows">
             <tr><td colspan="6">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="row">
+        <div>
+          <h2>Unregistered Customer Numbers</h2>
+          <p class="muted" style="margin:0">Customer mobile numbers not yet registered on KITAAB</p>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="ghost" id="btnUnregCsv">Export Unregistered CSV</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Customer Name</th>
+              <th>Mobile</th>
+              <th>Added By</th>
+              <th>Added (IST)</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="anUnregRows">
+            <tr><td colspan="5">Loading…</td></tr>
           </tbody>
         </table>
       </div>
@@ -422,6 +451,7 @@
           const tr = document.createElement('tr');
           tr.innerHTML = `
             <td>${Admin.escape(j.name)}</td>
+            <td>${Admin.escape(j.phone || '—')}</td>
             <td>${j.customer_count}</td>
             <td>${j.transaction_count}</td>
             <td>${fmtMoney(j.net_amount)}</td>
@@ -669,6 +699,30 @@
         } catch (le) {
           leadBody.innerHTML = `<tr><td colspan="6" class="error">${Admin.escape(le.message)}</td></tr>`;
         }
+
+        const unregBody = document.getElementById('anUnregRows');
+        try {
+          const ud = await Admin.api('GET', '/api/admin/unregistered-numbers');
+          const nums = ud.numbers || [];
+          unregBody.innerHTML = !nums.length
+            ? '<tr><td colspan="5">No unregistered customer mobile numbers yet.</td></tr>'
+            : nums.map((n) => `
+              <tr>
+                <td><strong>${Admin.escape(n.customer_name)}</strong></td>
+                <td><code>${Admin.escape(n.phone)}</code></td>
+                <td>${Admin.escape(n.jeweller_name)}</td>
+                <td>${Admin.escape(n.created_ist || '—')}</td>
+                <td>
+                  <a class="link" target="_blank" rel="noopener"
+                     href="https://wa.me/91${encodeURIComponent(n.phone)}?text=${encodeURIComponent('Namaste ' + (n.customer_name || '') + '! Check out KITAAB Digital Jeweller Ledger: https://jeweller-ledger.shop')}">
+                    WhatsApp
+                  </a>
+                </td>
+              </tr>
+            `).join('');
+        } catch (ue) {
+          unregBody.innerHTML = `<tr><td colspan="5" class="error">${Admin.escape(ue.message)}</td></tr>`;
+        }
       } catch (e) {
         pageBody.innerHTML = `<tr><td colspan="4" class="error">${Admin.escape(e.message)}</td></tr>`;
         evtBody.innerHTML = '';
@@ -685,6 +739,18 @@
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'kitaab-google-leads-ist.csv';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
+    document.getElementById('btnUnregCsv').onclick = async () => {
+      const res = await fetch('/api/admin/unregistered-numbers?format=csv', {
+        headers: { Authorization: 'Bearer ' + Admin.getToken() },
+      });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'kitaab-unregistered-numbers.csv';
       a.click();
       URL.revokeObjectURL(a.href);
     };

@@ -7,6 +7,13 @@ import { cacheDel, cacheDelPrefix, cacheGet, cacheSet } from '../redis.js';
 export const customersRouter = Router();
 customersRouter.use(requireJeweller);
 
+function normalizeOptionalPhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length < 10) return null;
+  return digits.slice(-10);
+}
+
 customersRouter.get('/', async (req, res) => {
   try {
     const cacheKey = `kitaab:cust:${req.jeweller.sub}`;
@@ -15,7 +22,7 @@ customersRouter.get('/', async (req, res) => {
       return res.json({ status: 'success', customers: cached, cached: true });
     }
     const rows = await query(
-      'SELECT id, name, created_at FROM kitaab.customers WHERE jeweller_id = ? ORDER BY name ASC',
+      'SELECT id, name, phone, created_at FROM kitaab.customers WHERE jeweller_id = ? ORDER BY name ASC',
       [req.jeweller.sub]
     );
     await cacheSet(cacheKey, rows, 60);
@@ -29,13 +36,17 @@ customersRouter.get('/', async (req, res) => {
 customersRouter.post('/', async (req, res) => {
   try {
     const name = String(req.body.name || '').trim();
+    const phone = normalizeOptionalPhone(req.body.phone);
+    if (phone === null) {
+      return res.status(400).json({ status: 'error', message: 'Enter a valid 10-digit mobile number or leave blank' });
+    }
     const clientId = req.body.client_id ? String(req.body.client_id).trim().slice(0, 64) : null;
     if (!name) {
       return res.status(400).json({ status: 'error', message: 'Name required' });
     }
     if (clientId) {
       const existing = await query(
-        'SELECT id, name, created_at FROM kitaab.customers WHERE jeweller_id = ? AND client_id = ? LIMIT 1',
+        'SELECT id, name, phone, created_at FROM kitaab.customers WHERE jeweller_id = ? AND client_id = ? LIMIT 1',
         [req.jeweller.sub, clientId]
       );
       if (existing.length) {
@@ -43,8 +54,8 @@ customersRouter.post('/', async (req, res) => {
       }
     }
     const result = await queryResult(
-      'INSERT INTO kitaab.customers (jeweller_id, name, client_id) VALUES (?, ?, ?) RETURNING id, name, created_at',
-      [req.jeweller.sub, name, clientId]
+      'INSERT INTO kitaab.customers (jeweller_id, name, phone, client_id) VALUES (?, ?, ?, ?) RETURNING id, name, phone, created_at',
+      [req.jeweller.sub, name, phone, clientId]
     );
     await cacheDel(`kitaab:cust:${req.jeweller.sub}`);
     await cacheDel(`kitaab:tx:${req.jeweller.sub}:bootstrap`);
@@ -68,15 +79,27 @@ customersRouter.put('/:id', async (req, res) => {
   try {
     const id = Number(req.params.id);
     const name = String(req.body.name || '').trim();
+    const hasPhone = Object.prototype.hasOwnProperty.call(req.body, 'phone');
+    const phone = hasPhone ? normalizeOptionalPhone(req.body.phone) : undefined;
+    if (phone === null) {
+      return res.status(400).json({ status: 'error', message: 'Enter a valid 10-digit mobile number or leave blank' });
+    }
     if (!Number.isInteger(id) || id < 1 || !name) {
       return res.status(400).json({ status: 'error', message: 'Valid id and name required' });
     }
-    const rows = await query(
-      `UPDATE kitaab.customers SET name = ?
-       WHERE id = ? AND jeweller_id = ?
-       RETURNING id, name, created_at`,
-      [name, id, req.jeweller.sub]
-    );
+    const rows = hasPhone
+      ? await query(
+          `UPDATE kitaab.customers SET name = ?, phone = ?
+           WHERE id = ? AND jeweller_id = ?
+           RETURNING id, name, phone, created_at`,
+          [name, phone, id, req.jeweller.sub]
+        )
+      : await query(
+          `UPDATE kitaab.customers SET name = ?
+           WHERE id = ? AND jeweller_id = ?
+           RETURNING id, name, phone, created_at`,
+          [name, id, req.jeweller.sub]
+        );
     if (!rows.length) {
       return res.status(404).json({ status: 'error', message: 'Customer not found' });
     }
