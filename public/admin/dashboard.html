@@ -277,13 +277,33 @@
     </section>
 
     <section class="panel">
-      <h2>Send Custom Push Notification</h2>
-      <p class="muted">Broadcast an announcement or reminder to all jewellers or a specific jeweller ID.</p>
-      <form id="pushForm" class="search">
-        <input id="pushTitle" placeholder="Notification title" required />
-        <input id="pushBody" placeholder="Message body" required style="flex:2" />
-        <input id="pushJid" type="number" placeholder="Jeweller ID (blank = All)" style="max-width:190px" />
-        <button type="submit" style="width:auto">Send Push</button>
+      <h2>Push Notifications &amp; Sethji Presets</h2>
+      <p class="muted">Click any preset below to auto-fill the form, or compose a custom push and toggle <strong>Save as preset</strong>.</p>
+      <div id="presetCats" style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 12px"></div>
+      <div id="presetList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;max-height:280px;overflow-y:auto;padding:2px;margin-bottom:16px"></div>
+      <form id="pushForm" style="display:flex;flex-direction:column;gap:10px">
+        <div class="search" style="margin:0">
+          <input id="pushTitle" placeholder="Notification title" required style="flex:1;min-width:200px" />
+          <select id="pushCategory" style="max-width:220px">
+            <option value="Custom">Category: Custom</option>
+            <option value="Pending Udhar">Category: Pending Udhar</option>
+            <option value="Daily Opening & Closing">Category: Daily Opening &amp; Closing</option>
+            <option value="Cloud Backup & Safety">Category: Cloud Backup &amp; Safety</option>
+            <option value="Inactive Win-Back">Category: Inactive Win-Back</option>
+          </select>
+          <input id="pushJid" type="number" placeholder="Jeweller ID (blank = All)" style="max-width:190px" />
+        </div>
+        <textarea id="pushBody" rows="2" placeholder="Message body" required style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff;color:var(--ink)"></textarea>
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+          <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:600;color:var(--ink)">
+            <input id="pushSavePreset" type="checkbox" style="width:16px;height:16px;accent-color:var(--brass)" />
+            Save as preset when sending
+          </label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" id="btnSavePresetOnly" style="width:auto;background:var(--cream);color:var(--ink);border:1px solid var(--line)">Save Preset Only</button>
+            <button type="submit" style="width:auto">Send Push</button>
+          </div>
+        </div>
       </form>
       <p id="pushMsg" class="muted" style="margin-top:8px"></p>
     </section>
@@ -835,6 +855,7 @@
         await runApiCheck();
         await loadAppVersion();
         await loadPhonePopupConfig();
+        await loadNotificationPresets();
       } catch (ex) {
         document.getElementById('sysMeta').textContent = ex.message;
       }
@@ -933,20 +954,143 @@
         meta.textContent = ex.message;
       }
     };
+    let _presets = [];
+    let _activePresetCat = 'All';
+
+    async function loadNotificationPresets() {
+      const box = document.getElementById('presetList');
+      if (!box) return;
+      try {
+        const res = await Admin.api('GET', '/api/admin/notification-presets');
+        _presets = res.presets || [];
+        renderPresetCats();
+        renderPresetCards();
+      } catch (ex) {
+        box.innerHTML = `<div class="muted">${Admin.escape(ex.message)}</div>`;
+      }
+    }
+
+    function renderPresetCats() {
+      const catsEl = document.getElementById('presetCats');
+      if (!catsEl) return;
+      const cats = ['All', ...new Set(_presets.map((p) => p.category || 'Custom'))];
+      catsEl.innerHTML = cats.map((c) => {
+        const active = c === _activePresetCat;
+        return `<button type="button" class="btn-cat" data-cat="${Admin.escape(c)}" style="width:auto;padding:5px 12px;font-size:12px;border-radius:999px;background:${active ? 'var(--ink)' : 'var(--cream)'};color:${active ? '#fff' : 'var(--ink)'};border:1px solid ${active ? 'var(--ink)' : 'var(--line)'}">${Admin.escape(c)}</button>`;
+      }).join('');
+      catsEl.querySelectorAll('.btn-cat').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          _activePresetCat = btn.dataset.cat;
+          renderPresetCats();
+          renderPresetCards();
+        });
+      });
+    }
+
+    function renderPresetCards() {
+      const box = document.getElementById('presetList');
+      if (!box) return;
+      const filtered = _activePresetCat === 'All'
+        ? _presets
+        : _presets.filter((p) => (p.category || 'Custom') === _activePresetCat);
+      if (!filtered.length) {
+        box.innerHTML = '<div class="muted">No presets in this category.</div>';
+        return;
+      }
+      box.innerHTML = filtered.map((p) => `
+        <div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;display:flex;flex-direction:column;justify-content:space-between;gap:8px">
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
+              <span style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:2px 7px;border-radius:999px;background:var(--cream);color:var(--ink)">${Admin.escape(p.category || 'Custom')}</span>
+              <span class="muted" style="font-size:11px">${p.is_default ? 'Default' : 'Saved'}</span>
+            </div>
+            <div style="font-weight:700;font-size:13px;color:var(--ink);margin-bottom:3px">${Admin.escape(p.title)}</div>
+            <div class="muted" style="font-size:12px;line-height:1.35">${Admin.escape(p.body)}</div>
+          </div>
+          <div style="display:flex;gap:6px;justify-content:flex-end">
+            <button type="button" class="btn-use-preset" data-id="${p.id}" style="width:auto;padding:5px 10px;font-size:12px">Use Preset</button>
+            <button type="button" class="btn-del-preset" data-id="${p.id}" style="width:auto;padding:5px 10px;font-size:12px;background:var(--udhar-bg);color:var(--udhar);border:1px solid var(--udhar)">Delete</button>
+          </div>
+        </div>
+      `).join('');
+
+      box.querySelectorAll('.btn-use-preset').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const p = _presets.find((x) => String(x.id) === String(btn.dataset.id));
+          if (!p) return;
+          document.getElementById('pushTitle').value = p.title;
+          document.getElementById('pushBody').value = p.body;
+          const catSel = document.getElementById('pushCategory');
+          if ([...catSel.options].some((o) => o.value === p.category)) {
+            catSel.value = p.category;
+          } else {
+            catSel.value = 'Custom';
+          }
+          document.getElementById('pushMsg').textContent = `Loaded preset "${p.title}" — edit if needed and click Send Push.`;
+        });
+      });
+
+      box.querySelectorAll('.btn-del-preset').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const id = btn.dataset.id;
+          if (!confirm('Delete this notification preset?')) return;
+          try {
+            await Admin.api('DELETE', `/api/admin/notification-presets/${id}`);
+            await loadNotificationPresets();
+            document.getElementById('pushMsg').textContent = 'Preset deleted.';
+          } catch (ex) {
+            document.getElementById('pushMsg').textContent = ex.message;
+          }
+        });
+      });
+    }
+
+    document.getElementById('btnSavePresetOnly').addEventListener('click', async () => {
+      const msg = document.getElementById('pushMsg');
+      const title = document.getElementById('pushTitle').value.trim();
+      const body = document.getElementById('pushBody').value.trim();
+      const category = document.getElementById('pushCategory').value;
+      if (!title || !body) {
+        msg.textContent = 'Enter both notification title and message body to save a preset.';
+        return;
+      }
+      msg.textContent = 'Saving preset…';
+      try {
+        await Admin.api('POST', '/api/admin/notification-presets', { category, title, body });
+        await loadNotificationPresets();
+        msg.textContent = 'Notification preset saved!';
+      } catch (ex) {
+        msg.textContent = ex.message;
+      }
+    });
+
     document.getElementById('pushForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const msg = document.getElementById('pushMsg');
       msg.textContent = 'Sending…';
       try {
+        const title = document.getElementById('pushTitle').value.trim();
+        const body = document.getElementById('pushBody').value.trim();
+        const category = document.getElementById('pushCategory').value;
+        const savePreset = document.getElementById('pushSavePreset').checked;
         const jid = document.getElementById('pushJid').value.trim();
+
         await Admin.api('POST', '/api/admin/notifications', {
-          title: document.getElementById('pushTitle').value.trim(),
-          body: document.getElementById('pushBody').value.trim(),
+          title,
+          body,
           jeweller_id: jid ? Number(jid) : null,
         });
+
+        let savedNote = '';
+        if (savePreset) {
+          await Admin.api('POST', '/api/admin/notification-presets', { category, title, body });
+          await loadNotificationPresets();
+          savedNote = ' and saved as preset';
+        }
+
         document.getElementById('pushTitle').value = '';
         document.getElementById('pushBody').value = '';
-        msg.textContent = 'Push notification queued for delivery!';
+        msg.textContent = `Push notification queued for delivery${savedNote}!`;
       } catch (ex) {
         msg.textContent = ex.message;
       }

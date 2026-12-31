@@ -976,3 +976,51 @@ adminRouter.post('/phone-popup', requireAdmin, async (req, res) => {
     return res.status(500).json({ status: 'error', message: 'Failed to save phone popup config' });
   }
 });
+
+adminRouter.get('/notification-presets', requireAdmin, async (_req, res) => {
+  try {
+    const rows = await query(
+      `SELECT id, category, title, body, created_at
+       FROM kitaab.notification_presets
+       ORDER BY category ASC, id DESC`
+    );
+    return res.json({ status: 'success', presets: rows });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to load presets' });
+  }
+});
+
+adminRouter.post('/notification-presets', requireAdmin, async (req, res) => {
+  try {
+    const category = String(req.body?.category || 'Custom').trim().slice(0, 64) || 'Custom';
+    const title = String(req.body?.title || '').trim().slice(0, 180);
+    const body = String(req.body?.body || '').trim().slice(0, 1000);
+    if (!title || !body) {
+      return res.status(400).json({ status: 'error', message: 'Title and body required' });
+    }
+    const rows = await query(
+      `INSERT INTO kitaab.notification_presets (category, title, body)
+       VALUES (?, ?, ?) RETURNING *`,
+      [category, title, body]
+    );
+    return res.status(201).json({ status: 'success', preset: rows[0] });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to save preset' });
+  }
+});
+
+adminRouter.delete('/notification-presets/:id', requireAdmin, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) {
+      return res.status(400).json({ status: 'error', message: 'Invalid preset id' });
+    }
+    await query('DELETE FROM kitaab.notification_presets WHERE id = ?', [id]);
+    return res.json({ status: 'success' });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to delete preset' });
+  }
+});

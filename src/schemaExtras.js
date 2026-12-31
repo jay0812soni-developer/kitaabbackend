@@ -193,6 +193,40 @@ export async function ensureSchemaExtras() {
       ALTER TABLE kitaab.app_config
       ADD COLUMN IF NOT EXISTS phone_popup_message TEXT NOT NULL DEFAULT 'Please enter your 10-digit mobile number to secure your shop ledger and receive important updates.'
     `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.notification_presets (
+        id BIGSERIAL PRIMARY KEY,
+        category VARCHAR(64) NOT NULL DEFAULT 'Custom',
+        title VARCHAR(180) NOT NULL,
+        body TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    const presetCount = await client.query('SELECT COUNT(*)::int AS c FROM kitaab.notification_presets');
+    if ((presetCount.rows[0]?.c || 0) === 0) {
+      const seeds = [
+        ['Pending Udhar', 'Sona chandi toh okay, par hisaab? 👀', 'Your Jama–Udhar ledger is waiting—settle it before "kal aana" becomes a permanent habit.'],
+        ['Pending Udhar', 'Sethji, "Aaje rokda, kaale udhar" yaad chhe ne? 😉', 'Pending Jama-Udhar is piling up! Export a crisp PDF statement and send a gentle reminder right now.'],
+        ['Pending Udhar', 'Vasooli time! Maal gaya, paisa kab aayega? 💸', 'Check your top pending Gold, Silver & Cash receivables on KITAAB before the customer forgets.'],
+        ['Pending Udhar', 'Khaali vaada nahi, pakka hisaab! 🤝', 'Turn "ek-do din mein bhejta hoon" into instant settlement—share customer ledger summaries in 2 taps.'],
+        ['Daily Opening & Closing', 'Jai Jinendra / Ram Ram Sethji! Dukaan khuli? 🙏✨', 'Start your day with Shubh Labh—check yesterday’s closing fine weight and live net balances first.'],
+        ['Daily Opening & Closing', 'Shutter down karne se pehle ek last check! 🔒', 'Aaj ka poora Sona-Chandi aur Cash hisaab match hua? Close your counter stress-free with KITAAB.'],
+        ['Daily Opening & Closing', 'Dhandho jor-shor ma, par entry baaki? ⚖️', 'Counter rush over? Log today’s Gross & Fine weight entries before heading home for dinner.'],
+        ['Daily Opening & Closing', 'Subah ka pehla customer = Shubh Labh ✨', 'Agarbatti jalayi? Check! KITAAB khola? Let’s track today\'s sona-chandi like a pro.'],
+        ['Cloud Backup & Safety', 'Lal chopda (red diary) ka zamana gaya, Sethji! 📕➡️☁️', 'Chai gire ya phone badle, aapka ek-ek gram ka hisaab KITAAB cloud par 100% safe hai.'],
+        ['Cloud Backup & Safety', 'Tijori ke baad sabse safe jagah 🔐', 'Passcode lock + automatic cloud sync—your bullion and customer khata is guarded 24/7.'],
+        ['Cloud Backup & Safety', 'Internet slow? Dhandho nahi rukega! 📶', 'Keep adding entries offline at the counter—KITAAB syncs everything automatically the second network returns.'],
+        ['Inactive Win-Back', 'Sethji, itne din bina hisaab ke kaise chal raha hai? 🤔', 'Your KITAAB misses you! Come back and check your net Gold, Silver & Cash balances in seconds.'],
+        ['Inactive Win-Back', 'Kahi wapas calculator aur rough paper par toh nahi aa gaye? 👀', 'Ditch the manual headache—log back into KITAAB and manage your entire shop like a smart vyapari.'],
+        ['Inactive Win-Back', 'Aapka khata aapko yaad kar raha hai, Sethji! 💛', 'It’s been a while! Open KITAAB today and keep every tola and rupee accounted for.'],
+      ];
+      for (const [category, title, body] of seeds) {
+        await client.query(
+          'INSERT INTO kitaab.notification_presets (category, title, body) VALUES ($1, $2, $3)',
+          [category, title, body]
+        );
+      }
+    }
   } catch (e) {
     // TiDB / older PG may not support IF NOT EXISTS on ADD COLUMN
     try {
