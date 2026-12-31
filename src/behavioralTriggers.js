@@ -1,4 +1,5 @@
 import { pool } from './db.js';
+import { sendWebPushToJeweller } from './webPush.js';
 
 export const BEHAVIORAL_TRIGGERS = {
   milestone_1: {
@@ -201,6 +202,11 @@ export async function runBehavioralTriggerSweep() {
              VALUES ($1, $2, $3, 'behavioral')`,
             [item.jeweller_id, item.title, item.body]
           );
+          sendWebPushToJeweller(item.jeweller_id, {
+            title: item.title,
+            body: item.body,
+            tag: `kitaab-behav-${item.trigger_key}`,
+          }).catch(() => {});
           dailyMap.set(jKey, sentToday + 1);
           sentCount += 1;
         }

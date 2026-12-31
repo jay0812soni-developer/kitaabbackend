@@ -2,9 +2,66 @@ import { Router } from 'express';
 import { requireJeweller } from '../auth.js';
 import { query } from '../db.js';
 import { getJob } from '../jobs.js';
+import { getVapidPublicKey } from '../webPush.js';
 
 export const notificationsRouter = Router();
 notificationsRouter.use(requireJeweller);
+
+notificationsRouter.get('/vapid-public-key', async (_req, res) => {
+  try {
+    const publicKey = await getVapidPublicKey();
+    return res.json({ status: 'success', publicKey });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to load VAPID key' });
+  }
+});
+
+notificationsRouter.post('/subscribe', async (req, res) => {
+  try {
+    const jid = req.jeweller.sub;
+    const sub = req.body?.subscription || req.body;
+    const endpoint = String(sub?.endpoint || '').trim();
+    const p256dh = String(sub?.keys?.p256dh || '').trim();
+    const auth = String(sub?.keys?.auth || '').trim();
+    if (!endpoint || !p256dh || !auth) {
+      return res.status(400).json({ status: 'error', message: 'Invalid push subscription' });
+    }
+    const ua = String(req.headers['user-agent'] || '').slice(0, 250);
+    await query(
+      `INSERT INTO kitaab.push_subscriptions (jeweller_id, endpoint, p256dh, auth, user_agent, updated_at)
+       VALUES (?, ?, ?, ?, ?, NOW())
+       ON CONFLICT (endpoint) DO UPDATE
+       SET jeweller_id = EXCLUDED.jeweller_id,
+           p256dh = EXCLUDED.p256dh,
+           auth = EXCLUDED.auth,
+           user_agent = EXCLUDED.user_agent,
+           updated_at = NOW()`,
+      [jid, endpoint, p256dh, auth, ua]
+    );
+    return res.json({ status: 'success' });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to save push subscription' });
+  }
+});
+
+notificationsRouter.post('/unsubscribe', async (req, res) => {
+  try {
+    const jid = req.jeweller.sub;
+    const endpoint = String(req.body?.endpoint || '').trim();
+    if (endpoint) {
+      await query(
+        'DELETE FROM kitaab.push_subscriptions WHERE jeweller_id = ? AND endpoint = ?',
+        [jid, endpoint]
+      );
+    }
+    return res.json({ status: 'success' });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to unsubscribe' });
+  }
+});
 
 notificationsRouter.get('/', async (req, res) => {
   try {

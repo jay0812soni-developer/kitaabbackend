@@ -1,4 +1,5 @@
 import { pool } from './db.js';
+import { sendWebPushToJeweller } from './webPush.js';
 
 export const DRIP_STEPS = [
   {
@@ -198,6 +199,11 @@ export async function runOnboardingDripSweep() {
                VALUES ($1, $2, $3, 'onboarding')`,
               [j.id, step.title, step.body]
             );
+            sendWebPushToJeweller(j.id, {
+              title: step.title,
+              body: step.body,
+              tag: `kitaab-drip-${step.key}`,
+            }).catch(() => {});
             sentSet.add(logKey);
             sentCount += 1;
           }

@@ -194,6 +194,30 @@ export async function ensureSchemaExtras() {
       ADD COLUMN IF NOT EXISTS phone_popup_message TEXT NOT NULL DEFAULT 'Please enter your 10-digit mobile number to secure your shop ledger and receive important updates.'
     `);
     await client.query(`
+      ALTER TABLE kitaab.app_config
+      ADD COLUMN IF NOT EXISTS vapid_public_key TEXT NOT NULL DEFAULT ''
+    `);
+    await client.query(`
+      ALTER TABLE kitaab.app_config
+      ADD COLUMN IF NOT EXISTS vapid_private_key TEXT NOT NULL DEFAULT ''
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.push_subscriptions (
+        id BIGSERIAL PRIMARY KEY,
+        jeweller_id BIGINT NOT NULL,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        user_agent VARCHAR(255) NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_push_subscriptions_jeweller
+      ON kitaab.push_subscriptions (jeweller_id)
+    `);
+    await client.query(`
       CREATE TABLE IF NOT EXISTS kitaab.onboarding_drip_logs (
         id BIGSERIAL PRIMARY KEY,
         jeweller_id BIGINT NOT NULL,

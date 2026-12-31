@@ -9,6 +9,7 @@ import {
 import { config } from '../config.js';
 import { pool, query, queryResult } from '../db.js';
 import { DRIP_STEPS, runOnboardingDripSweep } from '../onboardingDrip.js';
+import { sendWebPushToJeweller } from '../webPush.js';
 import { cacheDel, cacheDelPrefix, redisPing } from '../redis.js';
 
 export const adminRouter = Router();
@@ -717,6 +718,11 @@ adminRouter.post('/notifications', requireAdmin, async (req, res) => {
        VALUES (?, ?, ?, 'admin') RETURNING *`,
       [jewellerId, title, body]
     );
+    sendWebPushToJeweller(jewellerId, {
+      title,
+      body,
+      tag: `kitaab-admin-${rows[0].id}`,
+    }).catch(() => {});
     await logAudit(req, {
       actorType: 'admin',
       actorId: req.admin?.sub || null,
