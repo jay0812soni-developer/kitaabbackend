@@ -7,9 +7,10 @@ import {
   verifyPasscode,
 } from '../auth.js';
 import { config } from '../config.js';
-import { pool, query, queryResult } from '../db.js';
+import { getDualDbHealth, pool, query, queryResult, setActiveDbRole } from '../db.js';
+import { reportAdminIncident } from '../adminAlerts.js';
 import { DRIP_STEPS, runOnboardingDripSweep } from '../onboardingDrip.js';
-import { sendWebPushToJeweller } from '../webPush.js';
+import { getVapidPublicKey, sendWebPushToJeweller } from '../webPush.js';
 import { cacheDel, cacheDelPrefix, redisPing } from '../redis.js';
 
 export const adminRouter = Router();
@@ -1065,5 +1066,108 @@ adminRouter.post('/onboarding-drip/run', requireAdmin, async (_req, res) => {
   } catch (e) {
     console.error(e);
     return res.status(500).json({ status: 'error', message: 'Failed to run onboarding drip sweep' });
+  }
+});
+
+adminRouter.get('/db-health', requireAdmin, async (_req, res) => {
+  try {
+    const [health, redisOk] = await Promise.all([getDualDbHealth(), redisPing()]);
+    return res.json({ status: 'success', redis_connected: redisOk, ...health });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to inspect DB health' });
+  }
+});
+
+adminRouter.post('/db-health/switch', requireAdmin, async (req, res) => {
+  try {
+    const target = String(req.body?.target || '').trim();
+    if (!['primary', 'fallback'].includes(target)) {
+      return res.status(400).json({ status: 'error', message: 'Target must be primary or fallback' });
+    }
+    const active = await setActiveDbRole(target, 'admin_manual_switch');
+    await logAudit(req, {
+      actorType: 'admin',
+      actorId: req.admin?.sub || null,
+      actorName: req.admin?.name || 'admin',
+      action: 'ADMIN_DB_SWITCH',
+      entityType: 'system',
+      entityId: null,
+      details: { target, active },
+    });
+    return res.json({ status: 'success', active_role: active });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to switch active DB' });
+  }
+});
+
+adminRouter.get('/vapid-public-key', requireAdmin, async (_req, res) => {
+  try {
+    const publicKey = await getVapidPublicKey();
+    return res.json({ status: 'success', publicKey });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to load VAPID key' });
+  }
+});
+
+adminRouter.post('/push/subscribe', requireAdmin, async (req, res) => {
+  try {
+    const adminId = req.admin?.sub || 1;
+    const sub = req.body?.subscription || req.body;
+    const endpoint = String(sub?.endpoint || '').trim();
+    const p256dh = String(sub?.keys?.p256dh || '').trim();
+    const auth = String(sub?.keys?.auth || '').trim();
+    if (!endpoint || !p256dh || !auth) {
+      return res.status(400).json({ status: 'error', message: 'Invalid push subscription' });
+    }
+    const ua = String(req.headers['user-agent'] || '').slice(0, 250);
+    await pool.query(
+      `INSERT INTO kitaab.admin_push_subscriptions (admin_id, endpoint, p256dh, auth, user_agent, updated_at)
+       VALUES ($1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (endpoint) DO UPDATE
+       SET admin_id = EXCLUDED.admin_id,
+           p256dh = EXCLUDED.p256dh,
+           auth = EXCLUDED.auth,
+           user_agent = EXCLUDED.user_agent,
+           updated_at = NOW()`,
+      [adminId, endpoint, p256dh, auth, ua]
+    );
+    return res.json({ status: 'success' });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to save admin push subscription' });
+  }
+});
+
+adminRouter.get('/incidents', requireAdmin, async (_req, res) => {
+  try {
+    const rows = await query(
+      `SELECT id, severity, category, title, message, meta, created_at
+       FROM kitaab.admin_incidents
+       ORDER BY created_at DESC, id DESC
+       LIMIT 50`
+    );
+    return res.json({ status: 'success', incidents: rows });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to load incidents' });
+  }
+});
+
+adminRouter.post('/incidents/test', requireAdmin, async (_req, res) => {
+  try {
+    const out = await reportAdminIncident({
+      severity: 'info',
+      category: 'admin_test',
+      title: 'Test Admin Alert',
+      message: 'Your iPhone / Browser Admin PWA alerts are connected and working!',
+      cooldownSec: 0,
+    });
+    return res.json({ status: 'success', ...out });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to send test alert' });
   }
 });

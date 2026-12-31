@@ -7,6 +7,7 @@ import { ensureAdminSeeded } from './auth.js';
 import { ensureSchemaExtras } from './schemaExtras.js';
 import { startOnboardingDripScheduler } from './onboardingDrip.js';
 import { startBehavioralTriggerScheduler } from './behavioralTriggers.js';
+import { reportAdminIncident, startHealthMonitor } from './adminAlerts.js';
 import { pool } from './db.js';
 import { cacheGet, cacheSet, redisPing } from './redis.js';
 import { signupQueue } from './queue.js';
@@ -155,6 +156,13 @@ app.use((err, _req, res, _next) => {
   if (err.type === 'entity.too.large') {
     return res.status(413).json({ status: 'error', message: 'Request payload is too large.' });
   }
+  reportAdminIncident({
+    severity: 'critical',
+    category: 'api_500_error',
+    title: 'API 500 Internal Error',
+    message: `${_req.method} ${_req.originalUrl}: ${err?.message || 'Server error'}`,
+    cooldownSec: 180,
+  }).catch(() => {});
   res.status(500).json({ status: 'error', message: 'Server error' });
 });
 
@@ -178,6 +186,19 @@ async function boot() {
   });
   startOnboardingDripScheduler();
   startBehavioralTriggerScheduler();
+  startHealthMonitor();
 }
+
+process.on('unhandledRejection', (reason) => {
+  const msg = reason instanceof Error ? reason.message : String(reason);
+  console.error('UnhandledRejection:', msg);
+  reportAdminIncident({
+    severity: 'critical',
+    category: 'unhandled_rejection',
+    title: 'Unhandled Server Promise Rejection',
+    message: msg,
+    cooldownSec: 300,
+  }).catch(() => {});
+});
 
 boot();

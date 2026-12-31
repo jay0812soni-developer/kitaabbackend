@@ -32,6 +32,17 @@ export const config = {
     database: env('DB_NAME', 'postgres'),
     ssl: String(process.env.DB_SSL || 'true').toLowerCase() === 'true',
     poolMax: Math.max(2, Number(process.env.DB_POOL_MAX || 20)),
+    quotaLimitMb: Math.max(100, Number(process.env.DB_QUOTA_LIMIT_MB || 5120)),
+  },
+  fallbackDb: {
+    host: env('DB_FALLBACK_HOST'),
+    port: Number(process.env.DB_FALLBACK_PORT || 5432),
+    user: env('DB_FALLBACK_USER'),
+    password: env('DB_FALLBACK_PASSWORD'),
+    database: env('DB_FALLBACK_NAME', 'postgres'),
+    ssl: String(process.env.DB_FALLBACK_SSL || 'true').toLowerCase() === 'true',
+    poolMax: Math.max(2, Number(process.env.DB_FALLBACK_POOL_MAX || 10)),
+    quotaLimitMb: Math.max(100, Number(process.env.DB_FALLBACK_QUOTA_LIMIT_MB || 5120)),
   },
   cloudinary: {
     cloudName: env('CLOUDINARY_CLOUD_NAME'),

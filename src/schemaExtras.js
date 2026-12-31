@@ -1,9 +1,65 @@
-import { pool } from './db.js';
+import { fallbackPool, pool } from './db.js';
 
 /** Idempotent column/index extras for modern recovery lockout */
 export async function ensureSchemaExtras() {
-  const client = await pool.connect();
+  await ensureSchemaExtrasOnPool(pool);
+  if (fallbackPool) {
+    try {
+      await ensureSchemaExtrasOnPool(fallbackPool);
+    } catch (e) {
+      console.warn('Fallback DB schema init skipped:', e.message);
+    }
+  }
+}
+
+async function ensureSchemaExtrasOnPool(targetPool) {
+  const client = await targetPool.connect();
   try {
+    await client.query(`CREATE SCHEMA IF NOT EXISTS kitaab`);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.jewellers (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(255) NOT NULL,
+        passcode_hash VARCHAR(255) NOT NULL,
+        birthdate DATE DEFAULT NULL,
+        birth_month VARCHAR(255) DEFAULT NULL,
+        lockout_time TIMESTAMPTZ DEFAULT NULL,
+        session_token VARCHAR(255) DEFAULT NULL,
+        security_question VARCHAR(255) DEFAULT NULL,
+        security_answer VARCHAR(255) DEFAULT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.customers (
+        id SERIAL PRIMARY KEY,
+        jeweller_id INT NOT NULL,
+        name VARCHAR(255) NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.transactions (
+        id SERIAL PRIMARY KEY,
+        jeweller_id INT NOT NULL,
+        customer_id INT NOT NULL,
+        type VARCHAR(10) NOT NULL CHECK (type IN ('jama', 'udhar')),
+        category VARCHAR(10) NOT NULL CHECK (category IN ('gold', 'silver')),
+        date DATE NOT NULL,
+        fine DOUBLE PRECISION DEFAULT 0,
+        weight DOUBLE PRECISION DEFAULT 0,
+        amount DOUBLE PRECISION DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.admins (
+        id SERIAL PRIMARY KEY,
+        username VARCHAR(100) NOT NULL UNIQUE,
+        password_hash VARCHAR(255) NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
     await client.query(`
       ALTER TABLE kitaab.jewellers
       ADD COLUMN IF NOT EXISTS recovery_fails INT NOT NULL DEFAULT 0
@@ -216,6 +272,29 @@ export async function ensureSchemaExtras() {
     await client.query(`
       CREATE INDEX IF NOT EXISTS idx_push_subscriptions_jeweller
       ON kitaab.push_subscriptions (jeweller_id)
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.admin_push_subscriptions (
+        id BIGSERIAL PRIMARY KEY,
+        admin_id BIGINT NOT NULL DEFAULT 1,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        user_agent VARCHAR(255) NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.admin_incidents (
+        id BIGSERIAL PRIMARY KEY,
+        severity VARCHAR(16) NOT NULL DEFAULT 'warning',
+        category VARCHAR(48) NOT NULL DEFAULT 'system',
+        title VARCHAR(180) NOT NULL,
+        message TEXT NOT NULL,
+        meta JSONB DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
     `);
     await client.query(`
       CREATE TABLE IF NOT EXISTS kitaab.onboarding_drip_logs (

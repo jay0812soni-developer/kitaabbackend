@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import { logAudit } from '../audit.js';
+import { reportAdminIncident } from '../adminAlerts.js';
 import {
   hashPasscode,
   requireJeweller,
@@ -166,6 +167,15 @@ authRouter.post('/login', async (req, res) => {
     if (!rows.length || !(await verifyPasscode(passcode, rows[0].passcode_hash))) {
       await cacheSet(failKey, failCount + 1, 15 * 60);
       if (rows.length) {
+        if (failCount + 1 >= 5) {
+          reportAdminIncident({
+            severity: 'warning',
+            category: `login_locked_${rows[0].id}`,
+            title: 'User Account Locked (5 Failed PINs)',
+            message: `Shop "${rows[0].name}" locked for 15 minutes after 5 failed PIN attempts.`,
+            cooldownSec: 900,
+          }).catch(() => {});
+        }
         await logAudit(req, {
           actorType: 'jeweller',
           actorId: rows[0].id,

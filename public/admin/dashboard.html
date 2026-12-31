@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Kitaab Admin Dashboard</title>
   <base href="/admin/" />
+  <link rel="manifest" href="/admin/manifest.webmanifest" />
+  <meta name="theme-color" content="#0b1317" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="KITAAB Admin" />
+  <link rel="apple-touch-icon" href="/admin/brand_logo.png" />
   <link rel="stylesheet" href="/admin/admin.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 </head>
@@ -18,6 +24,7 @@
       </div>
     </div>
     <div class="actions">
+      <button type="button" class="ghost" id="btnEnableAdminPush">Enable Alerts</button>
       <a class="link" href="/">Health</a>
       <button type="button" class="ghost" id="logout">Logout</button>
     </div>
@@ -214,6 +221,41 @@
       <div class="stat"><span>DB Status</span><strong id="sys-db">—</strong></div>
       <div class="stat"><span>DB Latency</span><strong id="sys-lat">—</strong></div>
       <div class="stat"><span>Memory (RSS)</span><strong id="sys-mem">—</strong></div>
+    </section>
+
+    <section class="panel">
+      <div class="row">
+        <h2>Dual Database Health &amp; TiDB Cloud Failover</h2>
+        <div class="row-actions">
+          <button type="button" class="ghost" id="btnTestIncident">Send Test Alert</button>
+          <button type="button" class="ghost" id="btnSwitchPrimary">Use Primary</button>
+          <button type="button" class="ghost" id="btnSwitchFallback">Use Fallback</button>
+        </div>
+      </div>
+      <p class="muted" id="dualDbSummary" style="margin-bottom:12px">Checking Primary &amp; TiDB Cloud Fallback…</p>
+      <div id="dualDbCards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px"></div>
+    </section>
+
+    <section class="panel">
+      <div class="row">
+        <h2>Live Incidents &amp; Error Alerts</h2>
+        <button type="button" class="ghost" id="btnRefreshIncidents">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Severity</th>
+              <th>Title</th>
+              <th>Message</th>
+            </tr>
+          </thead>
+          <tbody id="incidentRows">
+            <tr><td colspan="4">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section class="panel">
@@ -867,6 +909,8 @@
           </tr>
         `).join('');
         await runApiCheck();
+        await loadDualDbHealth();
+        await loadIncidents();
         await loadAppVersion();
         await loadPhonePopupConfig();
         await loadNotificationPresets();
@@ -970,6 +1014,135 @@
     };
     let _presets = [];
     let _activePresetCat = 'All';
+
+    async function loadDualDbHealth() {
+      const sum = document.getElementById('dualDbSummary');
+      const box = document.getElementById('dualDbCards');
+      if (!sum || !box) return;
+      try {
+        const d = await Admin.api('GET', '/api/admin/db-health');
+        sum.textContent = `Active DB: ${String(d.active_role || 'primary').toUpperCase()} • Redis: ${d.redis_connected ? 'Connected' : 'Disconnected'} • Fallback Configured: ${d.failover_configured ? 'Yes' : 'No'}`;
+        const renderDbCard = (db, isActive) => {
+          const pct = Math.min(100, Number(db.used_pct || 0));
+          const barColor = pct >= 90 ? 'var(--udhar)' : pct >= 75 ? 'var(--brass)' : 'var(--jama)';
+          const badgeClass = db.connected ? (pct >= 90 ? 'fail' : 'ok') : 'fail';
+          return `
+            <div style="border:1px solid ${isActive ? 'var(--brass)' : 'var(--line)'};border-radius:12px;padding:14px;background:#fff">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+                <strong>${Admin.escape(db.label)} ${isActive ? '★ ACTIVE' : ''}</strong>
+                <span class="badge ${badgeClass}">${Admin.escape(db.status)}</span>
+              </div>
+              <div class="muted" style="font-size:12px;margin-bottom:8px;word-break:break-all">${Admin.escape(db.host || 'Not configured')}</div>
+              <div style="font-size:13px;margin-bottom:6px">
+                <strong>${db.used_mb} MB</strong> / ${db.limit_mb} MB (${pct}% used · ${db.remaining_mb} MB left)
+              </div>
+              <div style="height:8px;border-radius:999px;background:var(--mist);overflow:hidden;margin-bottom:8px">
+                <div style="height:100%;width:${pct}%;background:${barColor}"></div>
+              </div>
+              <div class="muted" style="font-size:12px">Latency: ${db.latency_ms} ms · Pool: ${db.pool_total} total / ${db.pool_idle} idle</div>
+              ${db.error ? `<div class="error" style="font-size:12px;margin-top:6px">${Admin.escape(db.error)}</div>` : ''}
+            </div>
+          `;
+        };
+        box.innerHTML =
+          renderDbCard(d.primary, d.active_role === 'primary') +
+          renderDbCard(d.fallback, d.active_role === 'fallback');
+      } catch (ex) {
+        sum.textContent = ex.message;
+      }
+    }
+
+    async function loadIncidents() {
+      const tbody = document.getElementById('incidentRows');
+      if (!tbody) return;
+      try {
+        const res = await Admin.api('GET', '/api/admin/incidents');
+        const list = res.incidents || [];
+        if (!list.length) {
+          tbody.innerHTML = '<tr><td colspan="4" class="muted">No incidents recorded. All systems healthy!</td></tr>';
+          return;
+        }
+        tbody.innerHTML = list.map((it) => `
+          <tr>
+            <td>${Admin.escape(new Date(it.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}</td>
+            <td><span class="badge ${it.severity === 'critical' ? 'fail' : 'ok'}">${Admin.escape(it.severity)}</span></td>
+            <td><strong>${Admin.escape(it.title)}</strong></td>
+            <td class="muted">${Admin.escape(it.message)}</td>
+          </tr>
+        `).join('');
+      } catch (ex) {
+        tbody.innerHTML = `<tr><td colspan="4" class="error">${Admin.escape(ex.message)}</td></tr>`;
+      }
+    }
+
+    document.getElementById('btnSwitchPrimary')?.addEventListener('click', async () => {
+      if (!confirm('Switch active traffic to PRIMARY database?')) return;
+      await Admin.api('POST', '/api/admin/db-health/switch', { target: 'primary' });
+      await loadDualDbHealth();
+    });
+
+    document.getElementById('btnSwitchFallback')?.addEventListener('click', async () => {
+      if (!confirm('Switch active traffic to FALLBACK TiDB Cloud database?')) return;
+      await Admin.api('POST', '/api/admin/db-health/switch', { target: 'fallback' });
+      await loadDualDbHealth();
+    });
+
+    document.getElementById('btnRefreshIncidents')?.addEventListener('click', loadIncidents);
+
+    document.getElementById('btnTestIncident')?.addEventListener('click', async () => {
+      try {
+        await Admin.api('POST', '/api/admin/incidents/test');
+        await loadIncidents();
+        alert('Test alert queued! Check your iPhone / Browser notification.');
+      } catch (ex) {
+        alert(ex.message);
+      }
+    });
+
+    function adminUrlBase64ToUint8Array(base64String) {
+      const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+      const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+      const rawData = window.atob(base64);
+      const output = new Uint8Array(rawData.length);
+      for (let i = 0; i < rawData.length; ++i) output[i] = rawData.charCodeAt(i);
+      return output;
+    }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/admin/sw.js', { scope: '/admin/' }).catch(() => {});
+    }
+
+    document.getElementById('btnEnableAdminPush')?.addEventListener('click', async () => {
+      if (!('Notification' in window)) {
+        alert('On iPhone/iPad, tap Share -> Add to Home Screen on this Admin Dashboard, then open it from your Home Screen and tap Enable Alerts.');
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        alert('Notification permission was not granted.');
+        return;
+      }
+      try {
+        const reg = await navigator.serviceWorker.register('/admin/sw.js', { scope: '/admin/' });
+        await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          const { publicKey } = await Admin.api('GET', '/api/admin/vapid-public-key');
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: adminUrlBase64ToUint8Array(publicKey),
+          });
+        }
+        await Admin.api('POST', '/api/admin/push/subscribe', { subscription: sub.toJSON() });
+        await reg.showNotification('KITAAB Admin Alerts Active', {
+          body: 'You will be notified immediately if DB quota hits 75%+, failover triggers, or any API error occurs.',
+          icon: '/admin/brand_logo.png',
+        });
+        document.getElementById('btnEnableAdminPush').textContent = 'Alerts Active';
+      } catch (ex) {
+        alert(ex.message || 'Failed to subscribe admin alerts');
+      }
+    });
 
     async function loadDripStats() {
       const el = document.getElementById('dripSummary');
