@@ -78,12 +78,19 @@ button, .link {
   appearance: none;
   border: 0;
   border-radius: 12px;
-  padding: 10px 16px;
+  padding: 10px 14px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   font: inherit;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
   text-decoration: none;
+  text-align: center;
   transition: transform 0.12s ease, background-color 0.15s ease;
 }
 button:active {
@@ -146,11 +153,12 @@ button.ghost:hover {
   top: 0;
   z-index: 30;
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  padding: 12px clamp(14px, 4vw, 36px);
-  background: rgba(255, 255, 255, 0.95);
+  gap: 10px 12px;
+  padding: max(12px, env(safe-area-inset-top)) clamp(14px, 4vw, 36px) 12px;
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
 }
@@ -159,6 +167,7 @@ button.ghost:hover {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 .top-brand img {
   width: 36px;
@@ -168,7 +177,76 @@ button.ghost:hover {
   object-fit: cover;
   flex-shrink: 0;
 }
-.actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+.actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+/* Full-screen Admin Splash Preloader */
+.admin-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: linear-gradient(160deg, #0b1317 0%, #142026 100%);
+  color: #f8f6f0;
+  transition: opacity 0.32s ease, visibility 0.32s ease;
+}
+.admin-splash.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.splash-card {
+  width: min(360px, 100%);
+  text-align: center;
+}
+.splash-logo {
+  width: 64px;
+  height: 64px;
+  border-radius: 999px;
+  border: 2px solid var(--gold);
+  object-fit: cover;
+  margin-bottom: 14px;
+}
+.splash-title {
+  margin: 0 0 4px;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+.splash-sub {
+  margin: 0 0 18px;
+  font-size: 0.84rem;
+  color: #b7c2cc;
+}
+.splash-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.splash-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gold) 0%, var(--gold-soft) 100%);
+  transition: width 0.22s ease;
+}
+.splash-pct {
+  margin-top: 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--gold-soft);
+  font-variant-numeric: tabular-nums;
+}
 .tabs {
   display: flex;
   flex-wrap: nowrap;
@@ -316,20 +394,54 @@ dialog::backdrop { background: rgba(11, 19, 23, 0.5); }
 .dlg-actions button { width: auto; min-width: 100px; }
 
 @media (max-width: 640px) {
+  .top {
+    padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+  }
+  .actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .actions button,
+  .actions .link {
+    flex: 1 1 auto;
+    padding: 8px 10px;
+    font-size: 0.8rem;
+    min-height: 36px;
+  }
   .stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .stat strong {
-    font-size: 1.25rem;
+    font-size: 1.2rem;
+  }
+  .row {
+    align-items: stretch;
+  }
+  .row-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .row-actions button {
+    width: 100% !important;
+    font-size: 0.8rem;
+    padding: 9px 10px;
   }
   .search {
     flex-direction: column;
     align-items: stretch;
   }
-  .search input, .search select, .search button {
-    width: 100%;
-    min-width: 0;
+  .search input, .search select, .search button, .search label {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
     font-size: 16px;
+  }
+  #pushForm button,
+  #phonePopupForm button,
+  #appVersionForm button {
+    width: 100% !important;
   }
   .chart-grid {
     grid-template-columns: 1fr;
@@ -339,5 +451,12 @@ dialog::backdrop { background: rgba(11, 19, 23, 0.5); }
   }
   .panel {
     padding: 14px;
+    margin: 0 12px 14px;
+  }
+  .stats {
+    padding: 4px 12px 12px;
+  }
+  .tabs {
+    padding: 10px 12px 12px;
   }
 }

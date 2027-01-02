@@ -15,6 +15,16 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 </head>
 <body>
+  <div id="adminSplash" class="admin-splash" role="status" aria-live="polite">
+    <div class="splash-card">
+      <img src="/admin/brand_logo.png" alt="KITAAB" class="splash-logo" />
+      <p class="brand">KITAAB ADMIN</p>
+      <h2 class="splash-title">Control Center</h2>
+      <p id="splashStatus" class="splash-sub">Connecting to servers &amp; preloading data…</p>
+      <div class="splash-bar"><div id="splashFill" class="splash-fill"></div></div>
+      <div id="splashPct" class="splash-pct">0%</div>
+    </div>
+  </div>
   <header class="top">
     <div class="top-brand">
       <img src="/admin/brand_logo.png" alt="KITAAB" />
@@ -657,11 +667,65 @@
       loadJewellers();
     });
 
-    loadOverview().catch((e) => {
-      document.getElementById('error').textContent = e.message;
-      document.getElementById('error').hidden = false;
-    });
-    loadJewellers();
+    // --- Preload all tabs behind Splash Screen ---
+    let _preloadedTabs = {
+      overview: false,
+      analytics: false,
+      health: false,
+      database: false,
+      audit: false,
+    };
+
+    async function preloadAllAdminData() {
+      const splash = document.getElementById('adminSplash');
+      const fill = document.getElementById('splashFill');
+      const pctEl = document.getElementById('splashPct');
+      const statusEl = document.getElementById('splashStatus');
+
+      const tasks = [
+        { key: 'overview', label: 'Loading overview & jewellers…', fn: () => Promise.all([loadOverview(), loadJewellers()]) },
+        { key: 'analytics', label: 'Loading traffic & leads…', fn: () => loadAnalytics() },
+        { key: 'health', label: 'Checking API, Dual DB & alerts…', fn: () => loadSystem() },
+        { key: 'database', label: 'Indexing database tables…', fn: () => initDbExplorer() },
+        { key: 'audit', label: 'Loading audit logs…', fn: () => loadAuditLogs() },
+      ];
+
+      let done = 0;
+      const bump = (label) => {
+        done += 1;
+        const pct = Math.min(100, Math.round((done / tasks.length) * 100));
+        if (fill) fill.style.width = `${pct}%`;
+        if (pctEl) pctEl.textContent = `${pct}%`;
+        if (statusEl && label) statusEl.textContent = label;
+      };
+
+      if (fill) fill.style.width = '12%';
+      if (pctEl) pctEl.textContent = '12%';
+
+      await Promise.allSettled(
+        tasks.map(async (t) => {
+          try {
+            await t.fn();
+            _preloadedTabs[t.key] = true;
+          } catch (e) {
+            if (t.key === 'overview') {
+              document.getElementById('error').textContent = e.message;
+              document.getElementById('error').hidden = false;
+            }
+          } finally {
+            bump(done + 1 >= tasks.length ? 'All panels ready!' : t.label);
+          }
+        })
+      );
+
+      if (fill) fill.style.width = '100%';
+      if (pctEl) pctEl.textContent = '100%';
+      setTimeout(() => {
+        splash?.classList.add('hidden');
+      }, 220);
+    }
+
+    preloadAllAdminData();
 
     // --- Tabs ---
     let activeTab = 'overview';
@@ -676,10 +740,10 @@
         document.getElementById('tab-health').hidden = activeTab !== 'health';
         document.getElementById('tab-database').hidden = activeTab !== 'database';
         document.getElementById('tab-audit').hidden = activeTab !== 'audit';
-        if (activeTab === 'analytics') loadAnalytics();
-        if (activeTab === 'health') loadSystem();
-        if (activeTab === 'database') initDbExplorer();
-        if (activeTab === 'audit') loadAuditLogs();
+        if (activeTab === 'analytics' && !_preloadedTabs.analytics) { _preloadedTabs.analytics = true; loadAnalytics(); }
+        if (activeTab === 'health' && !_preloadedTabs.health) { _preloadedTabs.health = true; loadSystem(); }
+        if (activeTab === 'database' && !_preloadedTabs.database) { _preloadedTabs.database = true; initDbExplorer(); }
+        if (activeTab === 'audit' && !_preloadedTabs.audit) { _preloadedTabs.audit = true; loadAuditLogs(); }
       };
     });
 
