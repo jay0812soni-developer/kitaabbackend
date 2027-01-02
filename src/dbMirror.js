@@ -5,6 +5,26 @@ import { reportAdminIncident } from './adminAlerts.js';
 const LAST_MIRROR_KEY = 'kitaab:db:last_mirror_at';
 const LOCK_KEY = 'kitaab:db:mirror_lock';
 
+const DATE_ONLY_COLUMNS = new Set(['birthdate', 'date']);
+
+function formatParamValue(col, val) {
+  if (val === undefined || val === null || val === '') return null;
+  if (DATE_ONLY_COLUMNS.has(col)) {
+    if (val instanceof Date) {
+      if (Number.isNaN(val.getTime())) return null;
+      // Use local calendar date components to avoid timezone day-shift on DATE columns
+      const y = val.getFullYear();
+      const m = String(val.getMonth() + 1).padStart(2, '0');
+      const d = String(val.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+    const s = String(val).trim();
+    const match = s.match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : null;
+  }
+  return val;
+}
+
 async function upsertBatch(targetPool, table, columns, rows) {
   if (!rows.length) return 0;
   const colList = columns.join(', ');
@@ -20,7 +40,7 @@ async function upsertBatch(targetPool, table, columns, rows) {
     const values = [];
     const placeholders = chunk.map((row, rIdx) => {
       const rowPlaceholders = columns.map((col, cIdx) => {
-        values.push(row[col] ?? null);
+        values.push(formatParamValue(col, row[col]));
         return `$${rIdx * columns.length + cIdx + 1}`;
       });
       return `(${rowPlaceholders.join(', ')})`;
