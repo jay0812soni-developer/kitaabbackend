@@ -6,8 +6,21 @@ const LAST_MIRROR_KEY = 'kitaab:db:last_mirror_at';
 const LOCK_KEY = 'kitaab:db:mirror_lock';
 
 const DATE_ONLY_COLUMNS = new Set(['birthdate', 'date']);
+const NON_NULL_TEXT_COLUMNS = new Set([
+  'phone',
+  'profile_photo_url',
+  'remark',
+  'user_agent',
+  'entity_type',
+  'category',
+  'kind',
+  'scope',
+]);
 
 function formatParamValue(col, val) {
+  if (NON_NULL_TEXT_COLUMNS.has(col)) {
+    return val === undefined || val === null ? '' : String(val);
+  }
   if (val === undefined || val === null || val === '') return null;
   if (DATE_ONLY_COLUMNS.has(col)) {
     if (val instanceof Date) {
