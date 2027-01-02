@@ -63,6 +63,30 @@ notificationsRouter.post('/unsubscribe', async (req, res) => {
   }
 });
 
+notificationsRouter.post('/device-token', async (req, res) => {
+  try {
+    const jid = req.jeweller.sub;
+    const fcmToken = String(req.body?.fcm_token || '').trim();
+    const platform = String(req.body?.platform || 'android').trim().slice(0, 24) || 'android';
+    if (!fcmToken) {
+      return res.status(400).json({ status: 'error', message: 'fcm_token required' });
+    }
+    await query(
+      `INSERT INTO kitaab.device_push_tokens (jeweller_id, fcm_token, platform, updated_at)
+       VALUES (?, ?, ?, NOW())
+       ON CONFLICT (fcm_token) DO UPDATE
+       SET jeweller_id = EXCLUDED.jeweller_id,
+           platform = EXCLUDED.platform,
+           updated_at = NOW()`,
+      [jid, fcmToken, platform]
+    );
+    return res.json({ status: 'success' });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ status: 'error', message: 'Failed to save device token' });
+  }
+});
+
 notificationsRouter.get('/', async (req, res) => {
   try {
     const jid = req.jeweller.sub;

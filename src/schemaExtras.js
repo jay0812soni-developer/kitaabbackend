@@ -296,6 +296,16 @@ async function ensureSchemaExtrasOnPool(targetPool) {
       ON kitaab.push_subscriptions (jeweller_id)
     `);
     await client.query(`
+      CREATE TABLE IF NOT EXISTS kitaab.device_push_tokens (
+        id BIGSERIAL PRIMARY KEY,
+        jeweller_id BIGINT NOT NULL,
+        fcm_token TEXT NOT NULL UNIQUE,
+        platform VARCHAR(24) NOT NULL DEFAULT 'android',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`
       CREATE TABLE IF NOT EXISTS kitaab.admin_push_subscriptions (
         id BIGSERIAL PRIMARY KEY,
         admin_id BIGINT NOT NULL DEFAULT 1,
