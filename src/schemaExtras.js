@@ -65,6 +65,28 @@ async function ensureSchemaExtrasOnPool(targetPool) {
       ADD COLUMN IF NOT EXISTS recovery_fails INT NOT NULL DEFAULT 0
     `);
     await client.query(`
+      ALTER TABLE kitaab.jewellers
+      ADD COLUMN IF NOT EXISTS entity_type VARCHAR(24) NOT NULL DEFAULT 'jeweller'
+    `);
+    await client.query(`
+      ALTER TABLE kitaab.jewellers
+      ADD COLUMN IF NOT EXISTS track_metals BOOLEAN NOT NULL DEFAULT TRUE
+    `);
+    await client.query(`
+      ALTER TABLE kitaab.jewellers
+      ADD COLUMN IF NOT EXISTS profile_photo_url TEXT NOT NULL DEFAULT ''
+    `);
+    await client.query(`
+      ALTER TABLE kitaab.jewellers
+      ADD COLUMN IF NOT EXISTS entity_confirmed BOOLEAN NOT NULL DEFAULT FALSE
+    `);
+    try {
+      await client.query(`ALTER TABLE kitaab.transactions DROP CONSTRAINT IF EXISTS transactions_category_check`);
+      await client.query(`ALTER TABLE kitaab.transactions ADD CONSTRAINT transactions_category_check CHECK (category IN ('gold', 'silver', 'cash'))`);
+    } catch (eCat) {
+      console.warn('transactions category constraint update:', eCat.message);
+    }
+    await client.query(`
       CREATE INDEX IF NOT EXISTS idx_jewellers_lower_name
       ON kitaab.jewellers (LOWER(name))
     `);

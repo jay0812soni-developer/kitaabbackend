@@ -116,7 +116,7 @@ transactionsRouter.get('/khatabook', async (req, res) => {
       LEFT JOIN kitaab.customers c ON c.id = t.customer_id
       WHERE t.jeweller_id = ?`;
     const params = [req.jeweller.sub];
-    if (category && ['gold', 'silver'].includes(category)) {
+    if (category && ['gold', 'silver', 'cash'].includes(category)) {
       sql += ' AND t.category = ?';
       params.push(category);
     }
@@ -184,7 +184,7 @@ transactionsRouter.post('/', async (req, res) => {
     const remark = String(req.body.remark || '').trim().slice(0, 240);
     const clientId = req.body.client_id ? String(req.body.client_id).trim().slice(0, 64) : null;
 
-    if (!customerId || !['jama', 'udhar'].includes(type) || !['gold', 'silver'].includes(category) || !date) {
+    if (!customerId || !['jama', 'udhar'].includes(type) || !['gold', 'silver', 'cash'].includes(category) || !date) {
       return res.status(400).json({ status: 'error', message: 'Invalid transaction fields' });
     }
     const customer = await assertCustomer(req.jeweller.sub, customerId);
@@ -294,7 +294,7 @@ transactionsRouter.put('/:id', async (req, res) => {
     if (
       !id ||
       !['jama', 'udhar'].includes(type) ||
-      !['gold', 'silver'].includes(category) ||
+      !['gold', 'silver', 'cash'].includes(category) ||
       !date
     ) {
       return res.status(400).json({ status: 'error', message: 'Invalid transaction fields' });

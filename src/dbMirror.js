@@ -112,7 +112,8 @@ export async function runPrimaryToFallbackSync({ full = false } = {}) {
         columns: [
           'id', 'name', 'phone', 'passcode_hash', 'birthdate', 'birth_month',
           'lockout_time', 'session_token', 'security_question', 'security_answer',
-          'recovery_fails', 'created_at',
+          'recovery_fails', 'entity_type', 'track_metals', 'profile_photo_url',
+          'entity_confirmed', 'created_at',
         ],
         timeCol: 'created_at',
         reconcileDeletes: false,

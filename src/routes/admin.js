@@ -122,7 +122,7 @@ adminRouter.get('/jewellers', requireAdmin, async (req, res) => {
     const to = req.query.to || null;
     const format = String(req.query.format || '').toLowerCase();
     let sql = `
-      SELECT j.id, j.name, j.phone, j.created_at,
+      SELECT j.id, j.name, j.phone, j.entity_type, j.track_metals, j.created_at,
              (SELECT COUNT(*)::int FROM kitaab.customers c WHERE c.jeweller_id = j.id) AS customer_count,
              (SELECT COUNT(*)::int FROM kitaab.transactions t WHERE t.jeweller_id = j.id) AS transaction_count,
              (SELECT COALESCE(SUM(CASE WHEN t.type='jama' THEN t.amount ELSE -t.amount END),0)
